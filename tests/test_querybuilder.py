@@ -1,8 +1,34 @@
 """Test the /querybuilder endpoint"""
 
+from datetime import timedelta
+
 import pytest
 from aiida import orm
 from fastapi.testclient import TestClient
+
+from aiida_restapi.routers.querybuilder import normalize_datetime_filters
+
+
+def test_normalize_datetime_filters_recurses_through_querybuilder_expressions():
+    filters = {
+        'structures': {
+            'ctime': {
+                'and': [
+                    {'>': '2026-11-01T00:00:00Z'},
+                    {'<=': '2026-11-08T00:00:00+00:00'},
+                ]
+            },
+            'pk': {'==': 42},
+        }
+    }
+
+    normalized = normalize_datetime_filters(filters)
+
+    assert normalized is not None
+    bounds = normalized['structures']['ctime']['and']
+    assert bounds[0]['>'].isoformat() == '2026-11-01T00:00:00+00:00'
+    assert bounds[1]['<='].isoformat() == '2026-11-08T00:00:00+00:00'
+    assert normalized['structures']['pk'] == {'==': 42}
 
 
 @pytest.mark.usefixtures('default_nodes')
@@ -18,10 +44,46 @@ def test_querybuilder_all(client: TestClient):
                     'tag': 'nodes',
                 },
             ],
+            'project_map': {},
         },
     )
     assert response.status_code == 200, response.text
     assert len(response.json()['data']['attributes']['results']) == 4
+
+
+def test_querybuilder_accepts_iso_datetime_filter(
+    client: TestClient,
+    default_nodes: list[str],
+):
+    """The JSON endpoint parses datetime strings before passing filters to AiiDA."""
+    node = orm.load_node(default_nodes[0])
+    start = (node.ctime - timedelta(seconds=1)).isoformat()
+    end = (node.ctime + timedelta(seconds=1)).isoformat()
+    response = client.post(
+        '/querybuilder',
+        json={
+            'path': [
+                {
+                    'entity_type': 'data.core.base.',
+                    'orm_base': 'node',
+                    'tag': 'nodes',
+                },
+            ],
+            'filters': {
+                'nodes': {
+                    'ctime': {'and': [{'>': start}, {'<=': end}]},
+                },
+            },
+            'project': {'nodes': ['pk']},
+            'project_map': {},
+            'limit': 100,
+            'offset': 0,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    pks = [result['nodes']['pk'] for result in response.json()['data']['attributes']['results']]
+    assert node.pk in pks
 
 
 @pytest.mark.usefixtures('default_nodes')
