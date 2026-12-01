@@ -12,6 +12,7 @@ from aiida.engine.daemon.client import DaemonException
 from fastapi import APIRouter, FastAPI, Request
 from fastapi import exceptions as fastapi_exceptions
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse
 
 from aiida_restapi.common import exceptions as restapi_exceptions
@@ -66,6 +67,13 @@ def create_app() -> FastAPI:
         allow_methods=['*'],
         allow_headers=['*'],
     )
+
+    if config.compression.gzip.enabled:
+        app.add_middleware(
+            GZipMiddleware,
+            minimum_size=config.compression.gzip.minimum_size,
+            compresslevel=config.compression.gzip.compresslevel,
+        )
 
     api_router = APIRouter(prefix=API_CONFIG['PREFIX'])
 
