@@ -1,6 +1,9 @@
 """Declaration of FastAPI application."""
 
 import os
+import re
+from collections.abc import Iterator
+from importlib.metadata import entry_points
 from json import JSONDecodeError
 
 import pydantic as pdt
@@ -17,6 +20,28 @@ from aiida_restapi.common.types import RequestValidationErrorHandler
 from aiida_restapi.config import API_CONFIG, load_config
 from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.routers import computers, daemon, groups, nodes, querybuilder, server, submit, tests, users
+
+PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
+PLUGIN_NAME_PATTERN = re.compile(r'[A-Za-z0-9_-]+\Z')
+
+
+def _plugin_routers() -> Iterator[tuple[str, APIRouter]]:
+    """Load registered plugin routers for namespaced mounting."""
+    seen_names: set[str] = set()
+    for entry_point in entry_points(group=PLUGIN_ROUTER_ENTRY_POINT_GROUP):
+        if not PLUGIN_NAME_PATTERN.fullmatch(entry_point.name):
+            raise ValueError(
+                f"Invalid router plugin name '{entry_point.name}'. "
+                'Names may contain only letters, numbers, underscores, and hyphens.'
+            )
+        if entry_point.name in seen_names:
+            raise ValueError(f"Duplicate router plugin name '{entry_point.name}'.")
+        seen_names.add(entry_point.name)
+
+        router = entry_point.load()
+        if not isinstance(router, APIRouter):
+            raise TypeError(f"Router plugin '{entry_point.name}' must resolve to a FastAPI APIRouter.")
+        yield entry_point.name, router
 
 
 def create_app() -> FastAPI:
@@ -62,6 +87,9 @@ def create_app() -> FastAPI:
             api_router.include_router(read_router)
         if not read_only and (write_router := getattr(module, 'write_router', None)):
             api_router.include_router(write_router)
+
+    for plugin_name, router in _plugin_routers():
+        api_router.include_router(router, prefix=f'/plugins/{plugin_name}')
 
     app.include_router(api_router)
 

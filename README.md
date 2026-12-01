@@ -16,6 +16,7 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - `User` `pydantic` model for validation
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
+- Dynamically registered router plugins mounted under `/v0/plugins/<name>`
 
 ## Installation
 
@@ -42,6 +43,28 @@ aiida_restapi start [OPTIONS]
 ## CORS policy
 
 By default, the API allows requests from localhost. You can configure the CORS policy by modifying `CORS_ALLOW_ORIGIN_REGEX` and/or `CORS_ORIGIN_URLS` in `aiida_restapi/config.py`. For more details, see [FastAPI CORS documentation](https://fastapi.tiangolo.com/tutorial/cors/#configure-cors).
+
+## Router plugins
+
+Packages installed in the REST API's Python environment can register one FastAPI
+`APIRouter` using the `aiida.server.routers` entry-point group. The entry-point
+name becomes the URL namespace below `/v0/plugins/`. For example:
+
+```toml
+[project.entry-points."aiida.server.routers"]
+aiidalab_qe = "aiidalab_qe.restapi:router"
+```
+
+The referenced attribute must be an `APIRouter`. Its routes are mounted at
+`/v0/plugins/aiidalab_qe/`, appear in the API's OpenAPI schema, and are also
+mounted when the API runs in read-only mode. Plugin routers must therefore not
+mutate AiiDA state; use the built-in AiiDA write endpoints for node creation
+and process submission. Install the plugin package into the same Python
+environment as the REST API process. For the QE app, install the router extra:
+
+```shell
+pip install -e "path/to/plugin[restapi]"
+```
 
 ## Examples
 
