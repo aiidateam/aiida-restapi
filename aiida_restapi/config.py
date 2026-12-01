@@ -16,10 +16,14 @@ DEFAULT_CORS_ALLOW_ORIGIN_REGEX = r'https?://(localhost|127\.0\.0\.1)(:\d+)?'
 API_CONFIG_ENV_VAR = 'AIIDA_RESTAPI_CONFIG'
 
 
-class CorsConfig(pdt.BaseModel):
-    """API CORS configuration."""
+class StrictConfigModel(pdt.BaseModel):
+    """Base model for configuration that rejects unknown fields."""
 
     model_config = pdt.ConfigDict(extra='forbid')
+
+
+class CorsConfig(StrictConfigModel):
+    """API CORS configuration."""
 
     allow_origins: list[str] = pdt.Field(
         default_factory=list,
@@ -31,14 +35,45 @@ class CorsConfig(pdt.BaseModel):
     )
 
 
-class ApiConfig(pdt.BaseModel):
-    """REST API configuration instance."""
+class GzipConfig(StrictConfigModel):
+    """Gzip compression settings for HTTP responses."""
 
-    model_config = pdt.ConfigDict(extra='forbid')
+    enabled: bool = pdt.Field(
+        True,
+        description='Whether to gzip responses when accepted by the client',
+    )
+    minimum_size: int = pdt.Field(
+        500,
+        ge=0,
+        description='Minimum response size in bytes before gzip compression',
+    )
+    compresslevel: int = pdt.Field(
+        6,
+        ge=0,
+        le=9,
+        description='Gzip compression level from 0 (none) to 9 (maximum)',
+    )
+
+
+class CompressionConfig(StrictConfigModel):
+    """HTTP response compression settings."""
+
+    gzip: GzipConfig = pdt.Field(
+        default_factory=GzipConfig,
+        description='Gzip response compression settings',
+    )
+
+
+class ApiConfig(StrictConfigModel):
+    """REST API configuration instance."""
 
     cors: CorsConfig = pdt.Field(
         default_factory=CorsConfig,
         description='CORS configuration for the API',
+    )
+    compression: CompressionConfig = pdt.Field(
+        default_factory=CompressionConfig,
+        description='HTTP response compression configuration',
     )
 
 
