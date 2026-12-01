@@ -84,6 +84,11 @@ class QueryBuilderDict(pdt.BaseModel):
             }
         ],
     )
+    project_map: dict[str, dict[str, str]] | None = pdt.Field(
+        None,
+        description='The QueryBuilder project map as a dictionary mapping tags to projected fields.',
+        examples=[{'integers': {'value': 'attributes.value'}}],
+    )
     limit: pdt.NonNegativeInt | None = pdt.Field(
         10,
         description='The maximum number of results to return.',
