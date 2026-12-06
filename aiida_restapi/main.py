@@ -20,7 +20,7 @@ from aiida_restapi.common.responses import JsonApiResponse
 from aiida_restapi.common.types import RequestValidationErrorHandler
 from aiida_restapi.config import API_CONFIG, load_config
 from aiida_restapi.jsonapi.errors import jsonapi_error
-from aiida_restapi.routers import computers, daemon, groups, nodes, querybuilder, server, submit, tests, users
+from aiida_restapi.routers import computers, daemon, groups, nodes, processes, querybuilder, server, tests, users
 
 PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
 PLUGIN_NAME_PATTERN = re.compile(r'[A-Za-z0-9_-]+\Z')
@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
     )
 
     request_validation_error_handlers: list[RequestValidationErrorHandler] = []
-    for module in (server, users, computers, groups, nodes, querybuilder, submit, daemon, tests):
+    for module in (server, users, computers, groups, nodes, querybuilder, processes, daemon, tests):
         if hasattr(module, 'handle_request_validation_errors'):
             request_validation_error_handlers.append(module.handle_request_validation_errors)
         if read_router := getattr(module, 'read_router', None):
