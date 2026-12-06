@@ -6,6 +6,7 @@ import typing as t
 
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
+from aiida.common.exceptions import NotExistent
 from fastapi import APIRouter, Depends, Query, Request
 
 from aiida_restapi import query
@@ -76,6 +77,55 @@ async def get_users(
         resource_identity=orm.User.identity_field,
         resource_type='users',
         query_params=query_params,
+    )
+
+
+@read_router.get(
+    '/default',
+    response_class=JsonApiResponse,
+    response_model=UserResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Default User Not Found'},
+    },
+)
+@with_dbenv()
+async def get_default_user(request: Request) -> dict[str, t.Any]:
+    """Get the default User for the active AiiDA profile."""
+    user = orm.User.collection.get_default()
+    if user is None:
+        raise NotExistent('The active AiiDA profile has no default User.')
+    available_computers = (
+        orm.QueryBuilder()
+        .append(
+            orm.Computer,
+            tag='computer',
+            project='uuid',
+        )
+        .append(
+            orm.AuthInfo,
+            with_computer='computer',
+            filters={'enabled': {'==': True}},
+            tag='authinfo',
+            project='id',
+        )
+        .append(
+            orm.User,
+            with_authinfo='authinfo',
+            filters={'id': {'==': user.pk}},
+            tag='user',
+            project='id',
+        )
+        .dict()
+    )
+    available_computer_uuids = [row['computer']['uuid'] for row in available_computers]
+    result = service.get_one(user.pk)
+    return JsonApi.resource(
+        request,
+        result,
+        resource_identity=orm.User.identity_field,
+        resource_type='users',
+        meta={'available_computer_uuids': available_computer_uuids},
     )
 
 
