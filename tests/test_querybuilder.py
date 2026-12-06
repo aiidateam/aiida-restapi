@@ -1,6 +1,6 @@
 """Test the /querybuilder endpoint"""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from aiida import orm
@@ -163,7 +163,7 @@ def test_querybuilder_node_in_group(client: TestClient, default_nodes: list[str]
     ]
 
 
-def _format_time(time: str) -> str:
+def _format_time(time: datetime) -> str:
     """Format a time string to ISO 8601 format with 'Z' suffix for UTC."""
     return time.isoformat().replace('+00:00', 'Z')
 
