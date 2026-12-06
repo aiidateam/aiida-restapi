@@ -1,0 +1,503 @@
+"""Test the /processes endpoints."""
+
+import io
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from aiida import orm
+from aiida.common.links import LinkType
+from aiida.engine import ProcessState
+from fastapi.testclient import TestClient
+from httpx import AsyncClient
+
+from aiida_restapi.models.process import ProcessSubmission
+from aiida_restapi.services.process import ProcessService
+
+
+def test_submitted_process_keeps_uuid_inputs_unresolved():
+    inputs = {
+        'structure.uuid': 'structure-uuid',
+        'pseudos': {'Si.uuid': 'pseudo-uuid'},
+    }
+
+    with patch('aiida_restapi.services.process.orm.load_node') as load_node:
+        process = ProcessSubmission(
+            entry_point='aiida.workflows:aiidalab_qe.app',
+            inputs=inputs,
+        )
+
+    load_node.assert_not_called()
+    assert process.inputs == inputs
+
+
+def test_process_input_resolution_recurses_into_uuid_references():
+    structure = object()
+    pseudo = object()
+    inputs = {
+        'structure.uuid': 'structure-uuid',
+        'pseudos': {'Si.uuid': 'pseudo-uuid'},
+    }
+
+    with patch(
+        'aiida_restapi.services.process.orm.load_node',
+        side_effect=[structure, pseudo],
+    ) as load_node:
+        assert ProcessService._resolve_inputs(inputs) == {
+            'structure': structure,
+            'pseudos': {'Si': pseudo},
+        }
+
+    assert load_node.call_count == 2
+
+
+@pytest.mark.anyio
+async def test_submit_resolves_uuid_inputs_in_route(async_client, default_test_add_process):
+    code_id, x_id, y_id = default_test_add_process
+    process_node = orm.load_node(x_id)
+
+    with patch(
+        'aiida_restapi.services.process.engine.submit',
+        return_value=process_node,
+    ) as submit:
+        response = await async_client.post(
+            '/processes',
+            json={
+                'entry_point': 'aiida.calculations:core.arithmetic.add',
+                'inputs': {
+                    'code.uuid': code_id,
+                    'x.uuid': x_id,
+                    'y.uuid': y_id,
+                },
+            },
+        )
+
+    assert response.status_code == 201
+    submitted_inputs = submit.call_args.kwargs
+    assert submitted_inputs['code'].uuid == code_id
+    assert submitted_inputs['x'].uuid == x_id
+    assert submitted_inputs['y'].uuid == y_id
+
+
+@pytest.mark.anyio
+async def test_add_process(async_client: AsyncClient, default_test_add_process: list[str]):
+    """Test adding new process"""
+    code_id, x_id, y_id = default_test_add_process
+    process_node = orm.load_node(x_id)
+    with patch(
+        'aiida_restapi.services.process.engine.submit',
+        return_value=process_node,
+    ):
+        response = await async_client.post(
+            '/processes',
+            json={
+                'label': 'test_new_process',
+                'entry_point': 'aiida.calculations:core.arithmetic.add',
+                'inputs': {
+                    'code.uuid': code_id,
+                    'x.uuid': x_id,
+                    'y.uuid': y_id,
+                    'metadata': {
+                        'description': 'Test job submission with the add plugin',
+                    },
+                },
+            },
+        )
+    assert response.status_code == 201
+
+
+def test_add_process_invalid_entry_point(client: TestClient, default_test_add_process: list[str]):
+    """Test adding new process with invalid entry point"""
+    code_id, x_id, y_id = default_test_add_process
+    response = client.post(
+        '/processes',
+        json={
+            'label': 'test_new_process',
+            'entry_point': 'wrong_entry_point',
+            'inputs': {
+                'code.uuid': code_id,
+                'x.uuid': x_id,
+                'y.uuid': y_id,
+                'metadata': {
+                    'description': 'Test job submission with the add plugin',
+                },
+            },
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_add_process_invalid_node_id(client: TestClient, default_test_add_process):
+    """Test adding new process with invalid Node ID"""
+    code_id, x_id, _ = default_test_add_process
+    response = client.post(
+        '/processes',
+        json={
+            'label': 'test_new_process',
+            'entry_point': 'aiida.calculations:core.arithmetic.add',
+            'inputs': {
+                'code.uuid': code_id,
+                'x.uuid': x_id,
+                'y.uuid': '891a9efa-f90e-11eb-9a03-0242ac130003',
+                'metadata': {
+                    'description': 'Test job submission with the add plugin',
+                },
+            },
+        },
+    )
+    assert response.status_code == 404
+    error = response.json()['errors'][0]
+    assert 'no Node found with UUID<891a9efa-f90e-11eb-9a03-0242ac130003>' in error['detail']
+
+
+@pytest.mark.anyio
+async def test_add_process_nested_inputs(async_client: AsyncClient, default_test_add_process):
+    """Test adding new process that has nested inputs"""
+    code_id, _, _ = default_test_add_process
+    template = orm.Dict(
+        {
+            'files_to_copy': [('file', 'file.txt')],
+        }
+    ).store()
+    single_file = orm.SinglefileData(io.StringIO('content')).store()
+
+    with patch(
+        'aiida_restapi.services.process.engine.submit',
+        return_value=template,
+    ) as submit:
+        response = await async_client.post(
+            '/processes',
+            json={
+                'label': 'test_new_process',
+                'entry_point': 'aiida.calculations:core.templatereplacer',
+                'inputs': {
+                    'code.uuid': code_id,
+                    'template.uuid': template.uuid,
+                    'files': {'file.uuid': single_file.uuid},
+                    'metadata': {
+                        'description': 'Test job submission with the add plugin',
+                        'options': {'resources': {'num_machines': 1, 'num_mpiprocs_per_machine': 1}},
+                    },
+                },
+            },
+        )
+    assert submit.call_args.kwargs['template'].uuid == template.uuid
+    assert submit.call_args.kwargs['files']['file'].uuid == single_file.uuid
+    assert response.status_code == 201
+
+
+def test_process_status_exposes_state_and_paused_flag(client: TestClient):
+    process = orm.WorkChainNode()
+    process.set_process_label('ExampleWorkChain')
+    process.set_process_state(ProcessState.WAITING)
+    process.pause()
+    process.store()
+
+    response = client.get(f'/processes/{process.uuid}/status')
+
+    assert response.status_code == 200, response.text
+    status = response.json()['data']['attributes']
+    assert status['process_label'] == 'ExampleWorkChain'
+    assert status['process_state'] == 'waiting'
+    assert status['paused'] is True
+
+
+def test_process_scoped_links_include_only_requested_link_types(client: TestClient):
+    input_node = orm.Int(1).store()
+    process = orm.WorkChainNode()
+    process.set_process_label('ExampleWorkChain')
+    process.set_process_state(ProcessState.RUNNING)
+    process.base.links.add_incoming(
+        input_node,
+        link_type=LinkType.INPUT_WORK,
+        link_label='number',
+    )
+    process.store()
+
+    output_node = orm.Int(2).store()
+    output_node.base.links.add_incoming(
+        process,
+        link_type=LinkType.RETURN,
+        link_label='result',
+    )
+    child = orm.WorkChainNode()
+    child.set_process_state(ProcessState.WAITING)
+    child.base.links.add_incoming(
+        process,
+        link_type=LinkType.CALL_WORK,
+        link_label='relax',
+    )
+    child.store()
+
+    inputs = client.get(f'/processes/{process.uuid}/inputs').json()['data']
+    outputs = client.get(f'/processes/{process.uuid}/outputs').json()['data']
+    children = client.get(f'/processes/{process.uuid}/children').json()['data']
+
+    assert [(link['attributes']['link_label'], link['attributes']['link_type']) for link in inputs] == [
+        ('number', 'input_work'),
+    ]
+    assert [(link['attributes']['link_label'], link['attributes']['link_type']) for link in outputs] == [
+        ('result', 'return'),
+    ]
+    assert [(link['attributes']['link_label'], link['attributes']['link_type']) for link in children] == [
+        ('relax', 'call_work'),
+    ]
+
+
+def test_calcjob_has_no_process_children(client: TestClient):
+    calcjob = orm.CalcJobNode(
+        process_type='aiida.calculations:core.arithmetic.add',
+    ).store()
+
+    response = client.get(f'/processes/{calcjob.uuid}/children')
+
+    assert response.status_code == 200
+    assert response.json()['data'] == []
+
+
+def test_paused_endpoint_returns_only_active_paused_descendants(client: TestClient):
+    root = orm.WorkChainNode()
+    root.set_process_label('RootWorkChain')
+    root.set_process_state(ProcessState.RUNNING)
+    root.store()
+    paused = orm.WorkChainNode()
+    paused.set_process_label('PausedWorkChain')
+    paused.set_process_state(ProcessState.WAITING)
+    paused.pause()
+    paused.base.links.add_incoming(
+        root,
+        link_type=LinkType.CALL_WORK,
+        link_label='paused',
+    )
+    paused.store()
+
+    response = client.get(f'/processes/{root.uuid}/paused')
+
+    assert response.status_code == 200, response.text
+    assert [item['attributes']['process_label'] for item in response.json()['data']] == [
+        'PausedWorkChain',
+    ]
+
+
+def test_process_report_returns_jsonapi_log_collection(client: TestClient):
+    process = orm.WorkChainNode()
+    process.set_process_label('ExampleWorkChain')
+    process.set_process_state(ProcessState.RUNNING)
+    process.store()
+
+    response = client.get(f'/processes/{process.uuid}/report')
+
+    assert response.status_code == 200
+    assert response.json()['data'] == []
+    assert response.json()['meta']['total'] == 0
+
+
+def test_process_report_matches_workchain_report_scope(client: TestClient, create_log):
+    root = orm.WorkChainNode().store()
+    child = orm.WorkChainNode()
+    child.base.links.add_incoming(root, link_type=LinkType.CALL_WORK, link_label='relax')
+    child.store()
+    nested = orm.WorkChainNode()
+    nested.base.links.add_incoming(child, link_type=LinkType.CALL_WORK, link_label='scf')
+    nested.store()
+    calcjob = orm.CalcJobNode(process_type='aiida.calculations:core.arithmetic.add')
+    calcjob.base.links.add_incoming(child, link_type=LinkType.CALL_CALC, link_label='pw')
+    calcjob.store()
+
+    create_log(message='root report', level_name='REPORT', node=root)
+    create_log(message='child report', level_name='REPORT', node=child)
+    create_log(message='nested report', level_name='REPORT', node=nested)
+    create_log(message='child debug', level_name='DEBUG', node=child)
+    create_log(message='calcjob report', level_name='REPORT', node=calcjob)
+
+    response = client.get(f'/processes/{root.uuid}/report')
+
+    assert response.status_code == 200, response.text
+    assert {entry['attributes']['message'] for entry in response.json()['data']} == {
+        'root report',
+        'child report',
+        'nested report',
+    }
+
+
+def test_process_play_calls_aiida_control_api(client: TestClient):
+    process = orm.WorkChainNode()
+    process.set_process_label('PausedWorkChain')
+    process.set_process_state(ProcessState.WAITING)
+    process.store()
+    process.pause()
+
+    with (
+        patch('aiida_restapi.services.process.get_daemon_client') as get_daemon_client,
+        patch('aiida_restapi.services.process.control.play_processes') as play_processes,
+    ):
+        get_daemon_client.return_value.is_daemon_running = True
+        response = client.post(f'/processes/{process.uuid}/play')
+
+    assert response.status_code == 200
+    play_processes.assert_called_once_with([process])
+    assert response.json()['data']['attributes']['action'] == 'play'
+
+
+@pytest.mark.parametrize(
+    ('action', 'state', 'force'),
+    [
+        ('pause', ProcessState.RUNNING, False),
+        ('kill', ProcessState.RUNNING, True),
+    ],
+)
+def test_process_control_actions_call_aiida_control_api(
+    client: TestClient,
+    action: str,
+    state: ProcessState,
+    force: bool,
+):
+    process = orm.WorkChainNode()
+    process.set_process_label('ExampleWorkChain')
+    process.set_process_state(state)
+    process.store()
+
+    with (
+        patch('aiida_restapi.services.process.get_daemon_client') as get_daemon_client,
+        patch(f'aiida_restapi.services.process.control.{action}_processes') as control_action,
+    ):
+        get_daemon_client.return_value.is_daemon_running = True
+        response = client.post(
+            f'/processes/{process.uuid}/{action}',
+            params={'force': 'true'} if force else None,
+        )
+
+    assert response.status_code == 200
+    assert response.json()['data']['attributes']['action'] == action
+    control_action.assert_called_once()
+    assert control_action.call_args.args == ([process],)
+    if action == 'kill':
+        assert control_action.call_args.kwargs['force'] is True
+
+
+def test_calcjob_output_route_returns_jsonapi_output_chunk(client: TestClient):
+    calcjob = orm.CalcJobNode(
+        process_type='aiida.calculations:core.arithmetic.add',
+    ).store()
+    content = (b'line 2\n', 7, 14, False, False, True)
+
+    with (
+        patch('aiida_restapi.services.process.orm.load_node', return_value=calcjob),
+        patch(
+            'aiida_restapi.services.process.ProcessService._read_output_file',
+            return_value=content,
+        ),
+    ):
+        response = client.get(
+            f'/processes/calculations/{calcjob.uuid}/output',
+            params={'path': 'pw.out', 'offset': 7, 'limit': 32},
+        )
+
+    assert response.status_code == 200
+    assert response.json()['data'] == {
+        'id': str(calcjob.uuid),
+        'type': 'calcjob-output',
+        'attributes': {
+            'filename': 'pw.out',
+            'content': 'line 2\n',
+            'offset': 7,
+            'next_offset': 14,
+            'total_size': 14,
+            'available': True,
+            'complete': False,
+            'reset': False,
+        },
+    }
+
+
+def test_calcjob_output_route_defaults_to_full_output_snapshot(client: TestClient):
+    calcjob = orm.CalcJobNode(
+        process_type='aiida.calculations:core.arithmetic.add',
+    ).store()
+    content = (b'line 1\nline 2\n', 0, 14, False, False, True)
+
+    with (
+        patch('aiida_restapi.services.process.orm.load_node', return_value=calcjob),
+        patch(
+            'aiida_restapi.services.process.ProcessService._read_output_file',
+            return_value=content,
+        ) as read_output_file,
+    ):
+        response = client.get(
+            f'/processes/calculations/{calcjob.uuid}/output',
+            params={'path': 'pw.out'},
+        )
+
+    assert response.status_code == 200
+    read_output_file.assert_called_once_with(calcjob, 'pw.out', 0, None)
+    assert response.json()['data']['attributes'] == {
+        'filename': 'pw.out',
+        'content': 'line 1\nline 2\n',
+        'offset': 0,
+        'next_offset': 14,
+        'total_size': 14,
+        'available': True,
+        'complete': False,
+        'reset': False,
+    }
+
+
+def test_calcfunction_output_is_rejected(client: TestClient):
+    calcfunction = orm.CalcFunctionNode().store()
+
+    with patch(
+        'aiida_restapi.services.process.orm.load_node',
+        return_value=calcfunction,
+    ):
+        response = client.get(
+            f'/processes/calculations/{calcfunction.uuid}/output',
+            params={'path': 'output.txt'},
+        )
+
+    assert response.status_code == 422
+    assert 'is not a CalcJob' in response.json()['errors'][0]['detail']
+
+
+def test_calcjob_output_reader_returns_requested_byte_chunk():
+    class RemoteFolder:
+        def getfile(self, filename: str, destination: str):
+            assert filename == 'pw.out'
+            Path(destination).write_bytes(b'abcdef')
+
+    calcjob = SimpleNamespace(
+        outputs=SimpleNamespace(remote_folder=RemoteFolder()),
+        is_sealed=False,
+    )
+
+    content, offset, total_size, complete, reset, available = ProcessService._read_output_file(
+        calcjob,
+        'pw.out',
+        2,
+        3,
+    )
+
+    assert (content, offset, total_size, complete, reset, available) == (
+        b'cde',
+        2,
+        6,
+        False,
+        False,
+        True,
+    )
+
+    content, offset, total_size, complete, reset, available = ProcessService._read_output_file(
+        calcjob,
+        'pw.out',
+        0,
+        None,
+    )
+
+    assert (content, offset, total_size, complete, reset, available) == (
+        b'abcdef',
+        0,
+        6,
+        False,
+        False,
+        True,
+    )
