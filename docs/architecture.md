@@ -1,0 +1,67 @@
+# Architecture
+
+## Purpose and scope
+
+`aiida-restapi` exposes AiiDA data, process management, and query capabilities
+over HTTP. It is the server-side REST API; `aiida-rest-client` is a separate
+typed client package.
+
+## Request flow
+
+```text
+HTTP client
+    ↓
+FastAPI application (`main.py`)
+    ↓
+Built-in router or registered plugin router
+    ↓
+JSON:API models, serializers, and response helpers
+    ↓
+AiiDA ORM, QueryBuilder, process engine, and profile storage
+```
+
+The application composes built-in routes from `aiida_restapi/routers/` and
+registered routers from the `aiida.server.routers` entry-point group.
+
+## Components
+
+| Component | Responsibility |
+|---|---|
+| `main.py` | FastAPI application setup, middleware, and router composition |
+| `routers/` | HTTP endpoints for built-in AiiDA resources and processes |
+| `models/` | API resource and response models |
+| `jsonapi/` | JSON:API serialization, relationships, and error documents |
+| `services/` | Reusable entity, node, and process operations |
+| `query/` | Query and filtering support |
+| `graphql/` | GraphQL API support |
+| `cli/` | Server command-line entry points |
+
+## API and extension contracts
+
+Resource endpoints use JSON:API documents, including error responses.
+Collections support the documented filter, sort, pagination, and include
+parameters. Process creation and controls use process-oriented endpoints; see
+the [README](../README.md) for endpoint details and examples.
+
+Installed packages contribute an `aiida_restapi.plugins.PluginRouter` through
+`aiida.server.routers`. The entry-point name is used as the namespace beneath
+`/v0/plugins/{name}/`. The plugin descriptor separates `read_router` from
+`write_router` by side effect, not by HTTP method: for example, a POST read
+operation belongs in `read_router`. In read-only mode, only `read_router` is
+mounted, so plugin writes are unavailable while read operations remain
+available. Plugin routes must follow the API response conventions and document
+their side effects. Deployments must treat installed router plugins as trusted
+code. Use built-in write endpoints for generic AiiDA operations such as node
+creation and process submission.
+
+## Operational behavior
+
+The API is configured for an AiiDA runtime/profile and may use PostgreSQL and
+RabbitMQ through AiiDA. Environment configuration controls CORS and response
+compression. Plugin packages must be installed in the same Python environment
+as the REST API process.
+
+## Validation
+
+Run the configured Python test suite, tox matrix, and pre-commit hooks as
+documented in the [project instructions](../AGENTS.md) and [README](../README.md).
