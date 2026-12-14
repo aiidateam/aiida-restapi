@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pytest
 from aiida import orm
@@ -14,6 +15,97 @@ from httpx import AsyncClient
 
 from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.services.process import ProcessService
+
+
+@pytest.mark.anyio
+async def test_dump_process(async_client: AsyncClient, download_directory: Path) -> None:
+    """Raw exports include called CalcJob input and retrieved output files."""
+    workflow = orm.WorkChainNode().store()
+    workflow.base.attributes.set('process_label', 'TestWorkflow')
+    calculation = orm.CalcJobNode()
+    calculation.base.attributes.set('process_label', 'TestCalculation')
+    calculation.base.repository.put_object_from_filelike(io.BytesIO(b'PW input'), 'aiida.in')
+    calculation.base.links.add_incoming(workflow, link_type=LinkType.CALL_CALC, link_label='pw')
+    calculation.store()
+    retrieved = orm.FolderData()
+    retrieved.base.repository.put_object_from_filelike(io.BytesIO(b'PW output'), 'aiida.out')
+    retrieved.base.links.add_incoming(calculation, link_type=LinkType.CREATE, link_label='retrieved')
+    retrieved.store()
+    for process in (calculation, workflow):
+        process.set_process_state(ProcessState.FINISHED)
+        process.set_exit_status(0)
+        process.seal()
+
+    response = await async_client.get(f'/processes/{workflow.uuid}/dump')
+
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zip'
+    assert f'{workflow.uuid}_raw.zip' in response.headers['content-disposition']
+    assert list(download_directory.iterdir()) == []
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        inputs = [name for name in archive.namelist() if name.endswith('/aiida.in')]
+        outputs = [name for name in archive.namelist() if name.endswith('/aiida.out')]
+        assert len(inputs) == len(outputs) == 1
+        assert archive.read(inputs[0]) == b'PW input'
+        assert archive.read(outputs[0]) == b'PW output'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    'node_type,state',
+    [(orm.Int, None), (orm.WorkChainNode, ProcessState.RUNNING), (orm.WorkChainNode, ProcessState.FINISHED)],
+)
+async def test_dump_rejects_nonterminal_or_nonprocess_nodes(
+    async_client: AsyncClient, node_type: type[orm.Node], state: ProcessState | None, download_directory: Path
+) -> None:
+    """Raw export is only available for terminated, sealed processes."""
+    node = node_type().store()
+    if isinstance(node, orm.ProcessNode) and state is not None:
+        node.set_process_state(state)
+    response = await async_client.get(f'/processes/{node.uuid}/dump')
+    assert response.status_code == 422
+    assert response.json()['errors'][0]['title'] == 'InvalidOperation'
+    assert list(download_directory.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_dump_missing_process(async_client: AsyncClient, download_directory: Path) -> None:
+    response = await async_client.get('/processes/00000000-0000-0000-0000-000000000000/dump')
+    assert response.status_code == 404
+    assert response.json()['errors']
+    assert list(download_directory.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_dump_cleans_up_failed_exports(
+    async_client: AsyncClient, download_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Partially generated simulation dumps are removed if export fails."""
+    node = orm.WorkChainNode().store()
+    node.set_process_state(ProcessState.FINISHED)
+    node.seal()
+
+    def fail_dump(self: orm.ProcessNode, output_path: Path) -> Path:
+        output_path.mkdir()
+        (output_path / 'partial').write_bytes(b'partial dump')
+        raise OSError('Export disk is full')
+
+    monkeypatch.setattr(orm.ProcessNode, 'dump', fail_dump)
+    with pytest.raises(OSError, match='Export disk is full'):
+        await async_client.get(f'/processes/{node.uuid}/dump')
+    assert list(download_directory.iterdir()) == []
+
+
+def test_dump_available_in_read_only_mode(read_only_app) -> None:
+    node = orm.WorkChainNode().store()
+    node.set_process_state(ProcessState.KILLED)
+    node.seal()
+    with TestClient(read_only_app) as client:
+        response = client.get(f'/processes/{node.uuid}/dump')
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zip'
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist()
 
 
 def test_submitted_process_keeps_uuid_inputs_unresolved():

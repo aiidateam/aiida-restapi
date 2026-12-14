@@ -5,9 +5,14 @@ from __future__ import annotations
 import io
 import json
 import typing as t
+from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from aiida import orm
+from aiida.common.links import LinkType
+from aiida.engine import ProcessState
+from aiida.tools.archive.abstract import get_format
 from fastapi.testclient import TestClient
 from httpx import AsyncClient
 
@@ -128,6 +133,82 @@ def test_get_download_formats(client: TestClient):
             raise AssertionError(f'The key {key!r} is not found in the response: {result}')
         if not set(value) <= set(result[key]):
             raise AssertionError(f'The value {value} in key {key!r} is not contained in the response: {result}')
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('exclude_parents', [False, True])
+async def test_download_archive_preserves_traversal_options(
+    async_client: AsyncClient, exclude_parents: bool, download_directory: Path
+):
+    """Archives include descendants and optionally omit creators of workflow inputs."""
+    creator = orm.CalcFunctionNode().store()
+    value = orm.Int(1)
+    value.base.links.add_incoming(creator, link_type=LinkType.CREATE, link_label='result')
+    value.store()
+    workflow = orm.WorkChainNode()
+    workflow.base.links.add_incoming(value, link_type=LinkType.INPUT_WORK, link_label='value')
+    workflow.store()
+    child = orm.WorkChainNode()
+    child.base.links.add_incoming(workflow, link_type=LinkType.CALL_WORK, link_label='relax')
+    child.store()
+    for process in (creator, child, workflow):
+        process.set_process_state(ProcessState.FINISHED)
+        process.set_exit_status(0)
+        process.seal()
+    params = {'format': 'archive'}
+    if exclude_parents:
+        params['options'] = json.dumps(
+            {'call_calc_backward': False, 'call_work_backward': False, 'create_backward': False}
+        )
+
+    response = await async_client.get(f'/nodes/{workflow.uuid}/download', params=params)
+
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zip'
+    assert f'{workflow.uuid}.aiida' in response.headers['content-disposition']
+    assert list(download_directory.iterdir()) == []
+    archive_path = download_directory / 'download.aiida'
+    archive_path.write_bytes(response.content)
+    with get_format().open(archive_path, mode='r') as reader:
+        uuids = set(reader.querybuilder().append(orm.Node, project='uuid').all(flat=True))
+    expected = {value.uuid, workflow.uuid, child.uuid}
+    if not exclude_parents:
+        expected.add(creator.uuid)
+    assert uuids == expected
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('options', ['[', '[]', 'null', '{"filename": "/tmp/export.aiida"}'])
+async def test_download_archive_rejects_invalid_options(
+    async_client: AsyncClient, options: str, download_directory: Path
+):
+    node = orm.Int(1).store()
+    response = await async_client.get(f'/nodes/{node.uuid}/download', params={'format': 'archive', 'options': options})
+    assert response.status_code == 422
+    assert response.json()['errors'][0]['title'] == 'InvalidRequestError'
+    assert list(download_directory.iterdir()) == []
+
+
+def test_archive_download_available_in_read_only_mode(read_only_app):
+    node = orm.WorkChainNode().store()
+    node.set_process_state(ProcessState.KILLED)
+    node.seal()
+    with TestClient(read_only_app) as client:
+        response = client.get(f'/nodes/{node.uuid}/download', params={'format': 'archive'})
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zip'
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist()
+
+
+@pytest.mark.anyio
+async def test_node_download_does_not_expose_raw_process_dump(async_client: AsyncClient) -> None:
+    node = orm.WorkChainNode().store()
+    node.set_process_state(ProcessState.FINISHED)
+    node.seal()
+    response = await async_client.get(f'/nodes/{node.uuid}/download', params={'format': 'raw'})
+    assert response.status_code == 422
+    assert 'format raw is not supported' in response.json()['errors'][0]['detail']
 
 
 @pytest.mark.usefixtures('default_nodes')
