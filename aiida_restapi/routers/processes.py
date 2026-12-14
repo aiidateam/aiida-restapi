@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import typing as t
+from pathlib import Path
 
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
 
-from aiida_restapi.common.responses import JsonApiResponse
+from aiida_restapi.common.responses import JsonApiResponse, download_directory, get_file_download_headers
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import aiida, errors
@@ -85,6 +87,30 @@ async def submit_process(
         resource_identity='uuid',
         resource_type='nodes',
     )
+
+
+@read_router.get(
+    '/{identifier}/dump',
+    response_class=FileResponse,
+    responses={
+        404: {'model': errors.NonExistentError},
+        409: {'model': errors.MultipleObjectsError},
+        422: {'model': errors.InvalidOperationError},
+    },
+)
+@with_dbenv()
+def dump_process(
+    identifier: EntityIdentifier,
+    directory: t.Annotated[Path, Depends(download_directory, scope='request')],
+) -> FileResponse:
+    """Download a terminated, sealed process's raw data as a ZIP.
+
+    Uses AiiDA's process dumper to include called subprocesses and their stored
+    input/retrieved files. This is not an importable AiiDA archive and does not
+    fetch remote files. The read-only operation leaves provenance unchanged.
+    """
+    path = service.dump(identifier, directory)
+    return FileResponse(path, media_type='application/zip', headers=get_file_download_headers(path.name))
 
 
 @read_router.get(

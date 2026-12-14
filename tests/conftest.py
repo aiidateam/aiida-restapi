@@ -3,6 +3,8 @@
 import os
 import tempfile
 from datetime import datetime
+from functools import partial
+from pathlib import Path
 from typing import Any, Callable, Mapping, MutableMapping, Optional, Union
 
 import numpy as np
@@ -86,6 +88,15 @@ async def async_client(app):
     """Return fastapi async test client."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as async_test_client:
         yield async_test_client
+
+
+@pytest.fixture
+def download_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Track temporary export files without replacing real filesystem operations."""
+    monkeypatch.setattr(
+        'aiida_restapi.common.responses.TemporaryDirectory', partial(tempfile.TemporaryDirectory, dir=tmp_path)
+    )
+    return tmp_path
 
 
 @pytest.fixture(scope='function')

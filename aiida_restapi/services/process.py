@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 import typing as t
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from aiida import engine, orm
 from aiida.common import exceptions
@@ -57,6 +58,21 @@ class ProcessService(EntityService[orm.Node, orm.Node.ReadModel]):
         if not isinstance(node, orm.ProcessNode):
             raise exceptions.InvalidOperation(f'Node<{identifier}> is not a process.')
         return node
+
+    def dump(self, identifier: EntityIdentifier, directory: Path) -> Path:
+        """ZIP an AiiDA process dump in a caller-owned temporary directory.
+
+        :param identifier: UUID or PK of a terminated, sealed process.
+        :param directory: Existing directory whose lifetime the caller manages.
+        :return: Path to the generated ZIP, including called subprocesses' stored files.
+        :raises exceptions.InvalidOperation: If the node is not a terminated, sealed process.
+        """
+        process = self.load_process(identifier)
+        if not process.is_terminated or not process.is_sealed:
+            raise exceptions.InvalidOperation('Raw downloads require a terminated, sealed process.')
+        dump_path = directory / 'raw_data'
+        process.dump(output_path=dump_path)
+        return Path(shutil.make_archive(str(directory / f'{process.uuid}_raw'), 'zip', dump_path))
 
     def status(self, process: orm.ProcessNode) -> ProcessStatusAttributes:
         """Return the process status fields exposed by the REST API."""
