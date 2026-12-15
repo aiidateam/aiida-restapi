@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import warnings
 
 from aiida import __version__ as aiida_version
+from aiida.manage.configuration import get_profile
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
@@ -19,15 +21,18 @@ read_router = APIRouter(prefix='/server')
     '/info',
     response_model=ServerInfo,
 )
-async def get_server_info() -> dict[str, str]:
+async def get_server_info() -> dict[str, str | bool | None]:
     """Get the API version information."""
     api_version = API_CONFIG['VERSION'].split('.')
+    profile = get_profile()
     return {
         'api_major_version': api_version[0],
         'api_minor_version': api_version[1],
         'api_revision_version': api_version[2],
         'api_prefix': API_CONFIG['PREFIX'],
         'aiida_version': aiida_version,
+        'profile_name': profile.name if profile is not None else None,
+        'read_only': os.getenv('AIIDA_RESTAPI_READ_ONLY') == '1',
     }
 
 

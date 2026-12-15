@@ -65,6 +65,13 @@ def create_app() -> FastAPI:
 
     root_path = os.getenv('AIIDA_RESTAPI_ROOT_PATH', '')
     read_only = os.getenv('AIIDA_RESTAPI_READ_ONLY') == '1'
+
+    profile_name = os.getenv('AIIDA_RESTAPI_PROFILE')
+    if profile_name is not None:
+        from aiida import load_profile
+
+        load_profile(profile_name)
+
     config = load_config()
 
     app = FastAPI()

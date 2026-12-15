@@ -15,12 +15,14 @@ def cli() -> None:
 @click.option('--port', default=8000, show_default=True, type=int)
 @click.option('--read-only', is_flag=True)
 @click.option('--watch', is_flag=True)
-def start(
+@click.option('-p', '--profile', default=None, help='AiiDA profile to load for this REST API instance.')
+def start(  # noqa: PLR0917
     root_path: str,
     read_only: bool,
     watch: bool,
     host: str,
     port: int,
+    profile: str | None,
 ) -> None:
     """Start the AiiDA REST API service.
 
@@ -34,7 +36,19 @@ def start(
     :type host: str
     :param port: The port number to bind the API service to.
     :type port: int
+    :param profile: The name of the AiiDA profile to load.
+    :type profile: str | None
     """
+
+    if profile is not None:
+        from aiida import load_profile
+        from aiida.common.exceptions import ConfigurationError, InvalidOperation, ProfileConfigurationError
+
+        try:
+            load_profile(profile)
+        except (ConfigurationError, InvalidOperation, ProfileConfigurationError) as exception:
+            raise click.ClickException(f"Unable to load AiiDA profile '{profile}': {exception}") from exception
+        os.environ['AIIDA_RESTAPI_PROFILE'] = profile
 
     os.environ['AIIDA_RESTAPI_ROOT_PATH'] = root_path
     os.environ['AIIDA_RESTAPI_READ_ONLY'] = '1' if read_only else '0'
