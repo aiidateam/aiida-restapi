@@ -1,6 +1,5 @@
 """Declaration of FastAPI application."""
 
-import os
 import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
@@ -63,19 +62,15 @@ def create_app() -> FastAPI:
     :rtype: FastAPI
     """
 
-    root_path = os.getenv('AIIDA_RESTAPI_ROOT_PATH', '')
-    read_only = os.getenv('AIIDA_RESTAPI_READ_ONLY') == '1'
-
-    profile_name = os.getenv('AIIDA_RESTAPI_PROFILE')
-    if profile_name is not None:
+    config = load_config()
+    if config.profile is not None:
         from aiida import load_profile
 
-        load_profile(profile_name)
-
-    config = load_config()
+        load_profile(config.profile)
 
     app = FastAPI()
-    app.state.api_path = f'{root_path}{API_CONFIG["PREFIX"]}'
+    app.state.api_config = config
+    app.state.api_path = f'{config.root_path}{API_CONFIG["PREFIX"]}'
 
     app.add_middleware(
         CORSMiddleware,
@@ -95,14 +90,17 @@ def create_app() -> FastAPI:
 
     api_router = APIRouter(prefix=API_CONFIG['PREFIX'])
 
+    def redirect_to_endpoints(request: Request) -> RedirectResponse:
+        return RedirectResponse(url=f'{request.scope["root_path"]}{api_router.url_path_for("endpoints")}')
+
     api_router.add_route(
         '/',
-        lambda _: RedirectResponse(url=api_router.url_path_for('endpoints')),
+        redirect_to_endpoints,
     )
 
     api_router.add_route(
         API_CONFIG['PREFIX'],
-        lambda _: RedirectResponse(url=api_router.url_path_for('endpoints')),
+        redirect_to_endpoints,
     )
 
     request_validation_error_handlers: list[RequestValidationErrorHandler] = []
@@ -111,7 +109,7 @@ def create_app() -> FastAPI:
             request_validation_error_handlers.append(module.handle_request_validation_errors)
         if read_router := getattr(module, 'read_router', None):
             api_router.include_router(read_router)
-        if not read_only and (write_router := getattr(module, 'write_router', None)):
+        if not config.read_only and (write_router := getattr(module, 'write_router', None)):
             api_router.include_router(write_router)
 
     for plugin_name, plugin in _plugin_routers():
@@ -120,7 +118,7 @@ def create_app() -> FastAPI:
                 plugin.read_router,
                 prefix=f'/plugins/{plugin_name}',
             )
-        if not read_only and plugin.write_router is not None:
+        if not config.read_only and plugin.write_router is not None:
             api_router.include_router(
                 plugin.write_router,
                 prefix=f'/plugins/{plugin_name}',

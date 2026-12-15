@@ -105,10 +105,10 @@ aiida-restapi start [OPTIONS]
 
 ### Options
 
-- `--root-path` Root path for the API (default: /)
+- `--root-path` External path prefix when behind a proxy (default: empty)
 - `--host` Host to listen on (default: 127.0.0.1)
 - `--port` Port to listen on (default: 8000)
-- `--read-only` Start the API in read-only mode (default: False)
+- `--read-only` / `--read-write` Disable or enable state-changing routes (default: read-write)
 - `--watch` Watch for changes and reload (default: False)
 - `--profile` / `-p` Load an explicit AiiDA profile (default: AiiDA's configured default)
 
@@ -126,14 +126,15 @@ in read-only mode:
 GET /v0/server/info
 ```
 
-## CORS and compression configuration
+## Configuration
 
-By default, the API allows requests from localhost. You can configure CORS and
-HTTP response compression in a JSON file and set `AIIDA_RESTAPI_CONFIG` to its
-path. For example:
+Set `AIIDA_RESTAPI_CONFIG` to the path of a JSON configuration file. For example:
 
 ```json
 {
+  "root_path": "/aiida",
+  "read_only": true,
+  "profile": "production",
   "cors": {
     "allow_origins": ["https://app.example.org"],
     "allow_origin_regex": "https?://localhost(:\\d+)?"
@@ -147,6 +148,23 @@ path. For example:
   }
 }
 ```
+
+For `root_path`, `read_only`, and `profile`, explicitly supplied CLI options
+override `AIIDA_RESTAPI_ROOT_PATH`, `AIIDA_RESTAPI_READ_ONLY`, and
+`AIIDA_RESTAPI_PROFILE`, respectively; environment variables override the JSON
+file, which overrides defaults. `AIIDA_RESTAPI_READ_ONLY` accepts `1` or `0`.
+Invalid configuration prevents startup. Without a configured profile, AiiDA
+uses its default profile as before.
+
+The root path is the external prefix, not part of the `/v0` API prefix. It must
+be empty, `/`, or begin with `/` without a trailing slash, query, or fragment.
+For example, configure a reverse proxy to strip `/aiida` before forwarding to
+the API, and set `root_path` to `/aiida`. Use the same root path when starting
+Uvicorn directly; `aiida-restapi start` configures it automatically.
+
+By default, the API allows requests from localhost.
+Read-only mode and CORS are not authentication or authorization; secure the
+API and its proxy appropriately before exposing it to other users or networks.
 
 Gzip compression is enabled by default for responses of at least 500 bytes when
 the client advertises `Accept-Encoding: gzip`. It also applies to streamed file
