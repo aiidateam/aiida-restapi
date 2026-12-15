@@ -103,6 +103,10 @@ To start the REST API, run:
 aiida-restapi start [OPTIONS]
 ```
 
+The startup output shows a clickable API URL ending in `/v0`, which redirects
+to the endpoint list. The server root `/` is not redirected. Behind a proxy,
+the output shows the API path; use the proxy's public address to access it.
+
 ### Options
 
 - `--root-path` External path prefix when behind a proxy (default: empty)
