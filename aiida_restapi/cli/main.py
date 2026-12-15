@@ -1,14 +1,19 @@
+import logging
+import logging.config
 import os
 
 import click
 import uvicorn
 
 from aiida_restapi.config import (
+    API_CONFIG,
     PROFILE_ENV_VAR,
     READ_ONLY_ENV_VAR,
     ROOT_PATH_ENV_VAR,
     load_config,
 )
+
+LOGGER = logging.getLogger('uvicorn')
 
 
 @click.group()
@@ -65,7 +70,20 @@ def start(
     os.environ[ROOT_PATH_ENV_VAR] = config.root_path
     os.environ[READ_ONLY_ENV_VAR] = '1' if config.read_only else '0'
 
-    click.echo(f'Starting REST API (read_only={config.read_only}, watch={watch}) on {host}:{port}')
+    logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG)
+
+    api_path = f'{config.root_path}{API_CONFIG["PREFIX"]}'
+    if config.root_path:
+        location = f'{host}:{port} (API path behind proxy: {api_path})'
+    elif port == 0:
+        location = f'{host} (port assigned on startup; API path: {api_path})'
+    else:
+        display_host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
+        if ':' in display_host and not display_host.startswith('['):
+            display_host = f'[{display_host}]'
+        location = f'http://{display_host}:{port}{api_path}'
+
+    LOGGER.info('Starting REST API (read_only=%s, watch=%s) on %s', config.read_only, watch, location)
 
     uvicorn.run(
         'aiida_restapi.main:create_app',

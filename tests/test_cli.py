@@ -1,9 +1,46 @@
 import json
+import os
+import subprocess
+import sys
 
+import pytest
 from click.testing import CliRunner
 
 from aiida_restapi.cli.main import cli
 from aiida_restapi.config import load_config
+
+
+@pytest.mark.parametrize(
+    ('options', 'expected'),
+    [
+        ([], 'http://127.0.0.1:8000/v0'),
+        (['--host', '0.0.0.0', '--port', '8123'], 'http://127.0.0.1:8123/v0'),
+        (['--host', '::1'], 'http://[::1]:8000/v0'),
+        (['--port', '0'], '127.0.0.1 (port assigned on startup; API path: /v0)'),
+        (['--root-path', '/proxy'], '127.0.0.1:8000 (API path behind proxy: /proxy/v0)'),
+    ],
+)
+def test_start_reports_api_location(options, expected):
+    env = os.environ.copy()
+    for key in ('AIIDA_RESTAPI_CONFIG', 'AIIDA_RESTAPI_PROFILE', 'AIIDA_RESTAPI_ROOT_PATH', 'AIIDA_RESTAPI_READ_ONLY'):
+        env.pop(key, None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-c',
+            'import uvicorn; uvicorn.run = lambda *args, **kwargs: None; from aiida_restapi.cli.main import cli; cli()',
+            'start',
+            *options,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.strip() == f'INFO:     Starting REST API (read_only=False, watch=False) on {expected}'
 
 
 def test_start_accepts_explicit_profile(monkeypatch):

@@ -93,12 +93,7 @@ def create_app() -> FastAPI:
     def redirect_to_endpoints(request: Request) -> RedirectResponse:
         return RedirectResponse(url=f'{request.scope["root_path"]}{api_router.url_path_for("endpoints")}')
 
-    api_router.add_route(
-        '/',
-        redirect_to_endpoints,
-    )
-
-    api_router.add_route(
+    app.add_route(
         API_CONFIG['PREFIX'],
         redirect_to_endpoints,
     )
