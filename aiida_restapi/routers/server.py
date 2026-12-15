@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import warnings
 
@@ -21,7 +20,7 @@ read_router = APIRouter(prefix='/server')
     '/info',
     response_model=ServerInfo,
 )
-async def get_server_info() -> dict[str, str | bool | None]:
+async def get_server_info(request: Request) -> dict[str, str | bool | None]:
     """Get the API version information."""
     api_version = API_CONFIG['VERSION'].split('.')
     profile = get_profile()
@@ -32,7 +31,7 @@ async def get_server_info() -> dict[str, str | bool | None]:
         'api_prefix': API_CONFIG['PREFIX'],
         'aiida_version': aiida_version,
         'profile_name': profile.name if profile is not None else None,
-        'read_only': os.getenv('AIIDA_RESTAPI_READ_ONLY') == '1',
+        'read_only': request.app.state.api_config.read_only,
     }
 
 

@@ -57,9 +57,11 @@ creation and process submission.
 ## Operational behavior
 
 The API is configured for an AiiDA runtime/profile and may use PostgreSQL and
-RabbitMQ through AiiDA. Environment configuration controls CORS and response
-compression. Plugin packages must be installed in the same Python environment
-as the REST API process.
+RabbitMQ through AiiDA. A validated startup configuration controls profile,
+proxy root path, read-only routes, CORS, and response compression; CLI options
+and environment variables can override the file for the applicable settings.
+Plugin packages must be installed in the same Python environment as the REST
+API process.
 
 ## Validation
 
