@@ -100,7 +100,7 @@ pip install aiida-restapi
 To start the REST API, run:
 
 ```shell
-aiida_restapi start [OPTIONS]
+aiida-restapi start [OPTIONS]
 ```
 
 ### Options
@@ -110,6 +110,21 @@ aiida_restapi start [OPTIONS]
 - `--port` Port to listen on (default: 8000)
 - `--read-only` Start the API in read-only mode (default: False)
 - `--watch` Watch for changes and reload (default: False)
+- `--profile` / `-p` Load an explicit AiiDA profile (default: AiiDA's configured default)
+
+For example:
+
+```shell
+aiida-restapi start --profile production --host 127.0.0.1 --port 8000
+```
+
+The server information endpoint reports the API and aiida-core versions, the
+API prefix, the explicitly loaded profile name, and whether the instance runs
+in read-only mode:
+
+```text
+GET /v0/server/info
+```
 
 ## CORS and compression configuration
 

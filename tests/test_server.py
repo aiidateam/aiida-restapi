@@ -9,6 +9,14 @@ from aiida_restapi.config import API_CONFIG
 from aiida_restapi.main import create_app
 
 
+def test_get_server_info_reports_loaded_profile(client: TestClient, aiida_profile):
+    response = client.get('/v0/server/info')
+
+    assert response.status_code == 200
+    assert response.json()['profile_name'] == aiida_profile.name
+    assert response.json()['read_only'] is False
+
+
 def test_get_server_endpoints(client: TestClient):
     response = client.get('/server/endpoints')
     assert response.status_code == 200
