@@ -25,12 +25,12 @@ from aiida_restapi.common.responses import (
     get_file_download_headers,
 )
 from aiida_restapi.common.types import EntityIdentifier
-from aiida_restapi.config import API_CONFIG
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.jsonapi.models import aiida, errors
 from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
 from aiida_restapi.models.node import NodeModelRegistry, NodeStatistics, NodeType
+from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.services.node import NodeService
 
 read_router = APIRouter(prefix='/nodes')
@@ -190,9 +190,9 @@ async def get_nodes(
     '/types',
     response_model=list[NodeType],
 )
-async def get_node_types() -> list:
+async def get_node_types(request: Request) -> list:
     """Get all node types in machine-actionable format."""
-    api_prefix = API_CONFIG['PREFIX']
+    api_prefix = profile_api_path(request)
     return [
         {
             'label': model_registry.get_node_class_name(node_type),
@@ -451,7 +451,7 @@ async def get_node_repo_file_metadata(
 ) -> dict[str, t.Any]:
     """Get the repository file metadata of a node."""
     node = service.load_one(identifier)
-    metadata = service.get_repository_metadata(identifier)
+    metadata = service.get_repository_metadata(identifier, profile_api_path(request))
     return JsonApi.child_resource(
         request,
         metadata,

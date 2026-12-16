@@ -45,7 +45,7 @@ the [README](../README.md) for endpoint details and examples.
 
 Installed packages contribute an `aiida_restapi.plugins.PluginRouter` through
 `aiida.server.routers`. The entry-point name is used as the namespace beneath
-`/v0/plugins/{name}/`. The plugin descriptor separates `read_router` from
+`/v0/profiles/{profile_uuid}/plugins/{name}/`. The plugin descriptor separates `read_router` from
 `write_router` by side effect, not by HTTP method: for example, a POST read
 operation belongs in `read_router`. In read-only mode, only `read_router` is
 mounted, so plugin writes are unavailable while read operations remain
@@ -56,12 +56,17 @@ creation and process submission.
 
 ## Operational behavior
 
-The API is configured for an AiiDA runtime/profile and may use PostgreSQL and
+The API loads one configured or default AiiDA profile at startup and may use PostgreSQL and
 RabbitMQ through AiiDA. A validated startup configuration controls profile,
 proxy root path, read-only routes, CORS, and response compression; CLI options
 and environment variables can override the file for the applicable settings.
 Plugin packages must be installed in the same Python environment as the REST
 API process.
+
+`/v0/profiles` lists the currently served profile as a JSON:API collection.
+All profile-dependent routes validate their UUID against the loaded profile before execution.
+This is a context guard, not authentication or authorization.
+The [roadmap](roadmap.md) records the deferred multi-profile work.
 
 ## Validation
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import typing as t
 from pathlib import Path
+from urllib.parse import urlencode
 from uuid import UUID
 
 from aiida import orm
@@ -22,7 +23,6 @@ from aiida.repository import File
 from aiida_restapi.common.exceptions import InvalidRequestError, QueryBuilderException
 from aiida_restapi.common.results import PaginatedResults
 from aiida_restapi.common.types import EntityIdentifier, NodeModelType, NodeType
-from aiida_restapi.config import API_CONFIG
 from aiida_restapi.query import QueryParams
 
 from .entity import EntityService
@@ -124,7 +124,7 @@ class NodeService(EntityService[NodeType, NodeModelType]):
 
         return all_formats
 
-    def get_repository_metadata(self, identifier: int | UUID) -> dict[str, dict]:
+    def get_repository_metadata(self, identifier: int | UUID, api_path: str) -> dict[str, dict]:
         """Get the repository metadata of a node.
 
         :param identifier: The identifier of the node to retrieve metadata for.
@@ -153,6 +153,7 @@ class NodeService(EntityService[NodeType, NodeModelType]):
                     }
                 elif obj.is_file():
                     size = node.base.repository.get_object_size(obj_name)
+                    download = f'{api_path}/nodes/{node_identifier}/repo/contents?{urlencode({"filename": obj_name})}'
 
                     binary = False
                     try:
@@ -166,7 +167,7 @@ class NodeService(EntityService[NodeType, NodeModelType]):
                         'binary': binary,
                         'size': size,
                         'hash': node.base.repository.get_object(obj_name).serialize()['k'],
-                        'download': f'{API_CONFIG["PREFIX"]}/nodes/{node_identifier}/repo/contents?filename={obj_name}',
+                        'download': download,
                     }
                     total_size += size
 
@@ -179,7 +180,7 @@ class NodeService(EntityService[NodeType, NodeModelType]):
                 'type': 'FILE',
                 'binary': True,
                 'size': total_size,
-                'download': f'{API_CONFIG["PREFIX"]}/nodes/{node_identifier}/repo/contents',
+                'download': f'{api_path}/nodes/{node_identifier}/repo/contents',
             }
 
         return metadata

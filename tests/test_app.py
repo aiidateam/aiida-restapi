@@ -1,9 +1,11 @@
 # test main application
 
 import json
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
+from aiida import orm
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,7 +22,7 @@ def test_read_only_mode(read_only_app: FastAPI):
     assert response.status_code == 405
 
 
-def test_read_only_config_is_fixed_when_app_starts(tmp_path, monkeypatch):
+def test_read_only_config_is_fixed_when_app_starts(tmp_path, monkeypatch, aiida_profile):
     config_file = tmp_path / 'config.json'
     config_file.write_text(json.dumps({'read_only': True}), encoding='utf8')
     monkeypatch.setenv('AIIDA_RESTAPI_CONFIG', str(config_file))
@@ -30,23 +32,28 @@ def test_read_only_config_is_fixed_when_app_starts(tmp_path, monkeypatch):
 
     with TestClient(application) as client:
         assert client.get('/v0/server/info').json()['read_only'] is True
-        assert client.post('/v0/computers/', json={'name': 'new'}).status_code == 405
+        assert client.post(f'/v0/profiles/{aiida_profile.uuid}/computers/', json={'name': 'new'}).status_code == 405
 
 
-def test_app_loads_configured_profile(tmp_path, monkeypatch):
+def test_app_loads_configured_profile(tmp_path, monkeypatch, aiida_profile):
     config_file = tmp_path / 'config.json'
     config_file.write_text(json.dumps({'profile': 'selected'}), encoding='utf8')
     monkeypatch.setenv('AIIDA_RESTAPI_CONFIG', str(config_file))
     monkeypatch.delenv('AIIDA_RESTAPI_PROFILE', raising=False)
     loaded_profiles = []
-    monkeypatch.setattr('aiida.load_profile', loaded_profiles.append)
+
+    def load_profile(name):
+        loaded_profiles.append(name)
+        return aiida_profile
+
+    monkeypatch.setattr('aiida_restapi.main.load_profile', load_profile)
 
     create_app()
 
     assert loaded_profiles == ['selected']
 
 
-def test_root_path_in_server_and_jsonapi_links(monkeypatch):
+def test_root_path_in_server_and_jsonapi_links(monkeypatch, aiida_profile):
     monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
     application = create_app()
 
@@ -57,10 +64,28 @@ def test_root_path_in_server_and_jsonapi_links(monkeypatch):
         assert client.get(response.headers['location']).status_code == 200
         response = client.get('/proxy/v0/server/endpoints')
         assert response.status_code == 200
-        assert any(item['path'] == '/proxy/v0/users' for item in response.json()['endpoints'])
-        response = client.get('/proxy/v0/users/default')
+        assert any(item['path'] == '/proxy/v0/profiles/{profile_uuid}/users' for item in response.json()['endpoints'])
+        response = client.get(f'/proxy/v0/profiles/{aiida_profile.uuid}/users/default')
         assert response.status_code == 200
-        assert response.json()['data']['links']['self'].startswith('/proxy/v0/users/')
+        assert response.json()['data']['links']['self'].startswith(f'/proxy/v0/profiles/{aiida_profile.uuid}/users/')
+
+
+def test_root_path_in_repository_links(monkeypatch, aiida_profile):
+    monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
+    node = orm.Data()
+    node.base.repository.put_object_from_filelike(BytesIO(b'contents'), 'a&b.txt')
+    node.store()
+    prefix = f'/proxy/v0/profiles/{aiida_profile.uuid}/nodes/{node.uuid}'
+
+    with TestClient(create_app(), root_path='/proxy') as client:
+        response = client.get(prefix)
+        assert response.status_code == 200
+        metadata_link = response.json()['data']['relationships']['repository_metadata']['links']['related']
+        assert metadata_link == f'{prefix}/repo/metadata'
+        metadata = client.get(metadata_link).json()['data']['attributes']
+        download = metadata['a&b.txt']['download']
+        assert download == f'{prefix}/repo/contents?filename=a%26b.txt'
+        assert client.get(download).content == b'contents'
 
 
 def test_only_versioned_api_root_redirects():
@@ -73,7 +98,64 @@ def test_only_versioned_api_root_redirects():
         assert client.get('/v0/v0', follow_redirects=False).status_code == 404
 
 
-def test_registered_router_plugin_is_mounted_under_its_entry_point_name(monkeypatch):
+def test_profile_discovery_and_guard(aiida_profile):
+    with TestClient(create_app()) as client:
+        response = client.get('/v0/profiles')
+        assert response.status_code == 200
+        assert response.headers['content-type'].startswith('application/vnd.api+json')
+        assert response.json()['data'] == [
+            {'id': aiida_profile.uuid, 'type': 'profiles', 'attributes': {'name': aiida_profile.name}}
+        ]
+        assert client.get('/v0/users').status_code == 404
+        assert client.get(f'/v0/profiles/{aiida_profile.uuid}/users/default').status_code == 200
+
+        response = client.get('/v0/profiles/00000000000000000000000000000000/users/default')
+        assert response.status_code == 409
+        assert response.json()['errors'][0]['title'] == 'ProfileUnavailable'
+        assert client.get('/v0/profiles/not-a-uuid/users/default').status_code == 422
+
+
+def test_profile_guard_prevents_plugin_writes(monkeypatch, aiida_profile):
+    writes = []
+    router = APIRouter()
+
+    @router.post('/mutate')
+    async def mutate():
+        writes.append(True)
+        return {'written': True}
+
+    entry_point = SimpleNamespace(name='test_plugin', load=lambda: PluginRouter(write_router=router))
+    monkeypatch.setattr(
+        'aiida_restapi.main.entry_points',
+        lambda *, group: [entry_point] if group == PLUGIN_ROUTER_ENTRY_POINT_GROUP else [],
+    )
+    with TestClient(create_app()) as client:
+        assert (
+            client.post('/v0/profiles/00000000000000000000000000000000/plugins/test_plugin/mutate').status_code == 409
+        )
+        assert writes == []
+        assert client.post(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/mutate').status_code == 200
+        assert writes == [True]
+
+
+@pytest.mark.parametrize('path', ['/daemon/start', '/processes/123/play'])
+def test_profile_guard_prevents_builtin_operations(path):
+    with TestClient(create_app()) as client:
+        response = client.post(f'/v0/profiles/00000000000000000000000000000000{path}')
+    assert response.status_code == 409
+    assert response.json()['errors'][0]['title'] == 'ProfileUnavailable'
+
+
+def test_profile_guard_rejects_manager_profile_drift(monkeypatch, aiida_profile):
+    application = create_app()
+    monkeypatch.setattr('aiida_restapi.profiles.get_profile', lambda: None)
+    with TestClient(application) as client:
+        response = client.post(f'/v0/profiles/{aiida_profile.uuid}/daemon/start')
+    assert response.status_code == 409
+    assert response.json()['errors'][0]['title'] == 'ProfileUnavailable'
+
+
+def test_registered_router_plugin_is_mounted_under_its_entry_point_name(monkeypatch, aiida_profile):
     read_router = APIRouter()
     write_router = APIRouter()
 
@@ -99,17 +181,18 @@ def test_registered_router_plugin_is_mounted_under_its_entry_point_name(monkeypa
     )
 
     client = TestClient(create_app())
-    response = client.get('/v0/plugins/test_plugin/health')
+    response = client.get(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/health')
 
     assert response.status_code == 200
     assert response.json() == {'status': 'ok'}
-    response = client.post('/v0/plugins/test_plugin/mutate')
+    response = client.post(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/mutate')
     assert response.status_code == 200
     assert response.json() == {'written': True}
 
 
 def test_registered_router_plugin_is_mounted_in_read_only_mode(
     monkeypatch,
+    aiida_profile,
 ):
     read_router = APIRouter()
     write_router = APIRouter()
@@ -143,12 +226,13 @@ def test_registered_router_plugin_is_mounted_in_read_only_mode(
     )
 
     client = TestClient(create_app())
-    assert client.get('/v0/plugins/test_plugin/health').status_code == 200
-    response = client.post('/v0/plugins/test_plugin/lookup')
+    prefix = f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin'
+    assert client.get(f'{prefix}/health').status_code == 200
+    response = client.post(f'{prefix}/lookup')
     assert response.status_code == 200
     assert response.json() == {'result': 'found'}
 
-    response = client.post('/v0/plugins/test_plugin/mutate')
+    response = client.post(f'{prefix}/mutate')
     assert response.status_code == 404
     assert writes == []
 

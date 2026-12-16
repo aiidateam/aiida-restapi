@@ -22,13 +22,13 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - `User` `pydantic` model for validation
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
-- Dynamically registered router plugins mounted under `/v0/plugins/<name>`
+- Dynamically registered router plugins mounted under `/v0/profiles/{profile_uuid}/plugins/<name>`
 
 ## Process endpoints
 
 Processes are created by posting an entry point and its inputs to
-`/v0/processes`. Process status and provenance are available under
-`/v0/processes/{uuid}/status`, `/inputs`, `/outputs`, `/children`, `/paused`,
+`/v0/profiles/{profile_uuid}/processes`. Process status and provenance are available under
+`/v0/profiles/{profile_uuid}/processes/{uuid}/status`, `/inputs`, `/outputs`, `/children`, `/paused`,
 and `/report`. All these responses use JSON:API documents.
 The `children` collection contains called subprocesses for WorkChains; CalcJobs
 do not have subprocess children.
@@ -43,24 +43,24 @@ then from the retrieved repository after retrieval. Omitting `offset` and
 `limit` returns the complete available output snapshot:
 
 ```text
-GET /v0/processes/calculations/{uuid}/output
+GET /v0/profiles/{profile_uuid}/processes/calculations/{uuid}/output
 ```
 
 The JSON:API response contains the filename, output text, byte offsets,
 availability, and completion state. Clients that need incremental reads can
 provide `offset` and `limit`; `next_offset` identifies the next byte to request.
 
-Active processes can be controlled with `POST /v0/processes/{uuid}/play`,
+Active processes can be controlled with `POST /v0/profiles/{profile_uuid}/processes/{uuid}/play`,
 `/pause`, and `/kill`. Killing with `?force=true` bypasses normal wait behavior
 and may leave remote jobs orphaned; clients should require explicit
 confirmation before using it.
 
 ## Node downloads
 
-`GET /v0/nodes/{identifier}/download?format=...` returns an attachment and
+`GET /v0/profiles/{profile_uuid}/nodes/{identifier}/download?format=...` returns an attachment and
 remains available in read-only mode. Supported formats are:
 
-- Data exports listed by `/v0/nodes/download_formats` (for example `json`).
+- Data exports listed by `/v0/profiles/{profile_uuid}/nodes/download_formats` (for example `json`).
 - `archive`: an AiiDA `.aiida` archive of the node and its provenance.
   The optional `options` query parameter is a JSON object forwarded to
   `create_archive`; `entities` and `filename` are reserved by the server.
@@ -77,7 +77,7 @@ directory.
 
 ## Process dumps
 
-`GET /v0/processes/{identifier}/dump` downloads a ZIP of a terminated, sealed
+`GET /v0/profiles/{profile_uuid}/processes/{identifier}/dump` downloads a ZIP of a terminated, sealed
 process's `ProcessNode.dump()` output, including called subprocesses and their
 stored simulation input/retrieved files, organized using AiiDA's directory layout.
 This is not an importable AiiDA archive and does not fetch remote working-directory
@@ -123,12 +123,31 @@ aiida-restapi start --profile production --host 127.0.0.1 --port 8000
 ```
 
 The server information endpoint reports the API and aiida-core versions, the
-API prefix, the explicitly loaded profile name, and whether the instance runs
-in read-only mode:
+API prefix, the loaded profile name and UUID, `profile_scoped`, and whether
+the instance runs in read-only mode:
 
 ```text
 GET /v0/server/info
 ```
+
+`GET /v0/profiles` returns a JSON:API collection of profiles served by the API:
+
+```json
+{
+  "jsonapi": {"version": "1.1"},
+  "links": {"self": "http://127.0.0.1:8000/v0/profiles"},
+  "data": [{"type": "profiles", "id": "76c1060c641d4c919057b1ae2f140c5b", "attributes": {"name": "production"}}]
+}
+```
+
+Currently the collection contains exactly one profile. Use its UUID in
+`/v0/profiles/{profile_uuid}/...` for all profile-dependent routes, including
+daemon, process, and plugin operations. Requests for a different UUID return
+a JSON:API 409 error before the operation executes. Malformed UUIDs return 422.
+Server information and profile discovery remain unscoped.
+
+The profile UUID is an identity check, not authentication; copied profiles can
+share a UUID.
 
 ## Configuration
 
@@ -157,8 +176,8 @@ For `root_path`, `read_only`, and `profile`, explicitly supplied CLI options
 override `AIIDA_RESTAPI_ROOT_PATH`, `AIIDA_RESTAPI_READ_ONLY`, and
 `AIIDA_RESTAPI_PROFILE`, respectively; environment variables override the JSON
 file, which overrides defaults. `AIIDA_RESTAPI_READ_ONLY` accepts `1` or `0`.
-Invalid configuration prevents startup. Without a configured profile, AiiDA
-uses its default profile as before.
+Invalid configuration or an unavailable profile storage prevents startup.
+Without a configured profile, AiiDA uses its default profile.
 
 The root path is the external prefix, not part of the `/v0` API prefix. It must
 be empty, `/`, or begin with `/` without a trailing slash, query, or fragment.
@@ -182,7 +201,7 @@ it. For more details on CORS, see the
 Packages installed in the REST API's Python environment can register an
 `aiida_restapi.plugins.PluginRouter` using the `aiida.server.routers`
 entry-point group. Its entry-point name becomes the URL namespace below
-`/v0/plugins/`. For example:
+`/v0/profiles/{profile_uuid}/plugins/`. For example:
 
 ```toml
 [project.entry-points."aiida.server.routers"]
@@ -192,7 +211,7 @@ aiidalab_qe = "aiidalab_qe.api:router"
 The referenced attribute must be a `PluginRouter` containing a `read_router`,
 `write_router`, or both. Add routes according to their side effects, not their
 HTTP method: a POST that only reads data belongs in `read_router`. Both routers
-are mounted at `/v0/plugins/aiidalab_qe/` and appear in OpenAPI when enabled.
+are mounted at `/v0/profiles/{profile_uuid}/plugins/aiidalab_qe/` and appear in OpenAPI when enabled.
 In read-only mode, only `read_router` is mounted, including any read-only POST
 routes; `write_router` is omitted. Plugin routes must follow the API's response
 conventions and document their side effects.

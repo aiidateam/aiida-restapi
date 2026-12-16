@@ -14,7 +14,18 @@ def test_get_server_info_reports_loaded_profile(client: TestClient, aiida_profil
 
     assert response.status_code == 200
     assert response.json()['profile_name'] == aiida_profile.name
+    assert response.json()['profile_uuid'] == aiida_profile.uuid
     assert response.json()['read_only'] is False
+
+
+def test_get_server_info_without_loaded_profile(client: TestClient, monkeypatch):
+    monkeypatch.setattr('aiida_restapi.routers.server.get_profile', lambda: None)
+
+    response = client.get('/v0/server/info')
+
+    assert response.status_code == 200
+    assert response.json()['profile_name'] is None
+    assert response.json()['profile_uuid'] is None
 
 
 def test_get_server_endpoints(client: TestClient):
