@@ -4,6 +4,12 @@ import os
 
 import click
 import uvicorn
+from aiida import load_profile
+from aiida.common.exceptions import (
+    ConfigurationError,
+    InvalidOperation,
+    ProfileConfigurationError,
+)
 
 from aiida_restapi.config import (
     API_CONFIG,
@@ -56,34 +62,36 @@ def start(
     except (OSError, ValueError) as exception:
         raise click.ClickException(f'Invalid REST API configuration: {exception}') from exception
 
-    if config.profile is not None:
-        from aiida import load_profile
-        from aiida.common.exceptions import ConfigurationError, InvalidOperation, ProfileConfigurationError
+    try:
+        selected_profile = load_profile(config.profile)
+    except (ConfigurationError, InvalidOperation, ProfileConfigurationError) as exception:
+        raise click.ClickException(
+            f"Unable to load AiiDA profile '{config.profile or 'default'}': {exception}"
+        ) from exception
 
-        try:
-            load_profile(config.profile)
-        except (ConfigurationError, InvalidOperation, ProfileConfigurationError) as exception:
-            raise click.ClickException(f"Unable to load AiiDA profile '{config.profile}': {exception}") from exception
-
-        os.environ[PROFILE_ENV_VAR] = config.profile
-
+    os.environ[PROFILE_ENV_VAR] = selected_profile.name
     os.environ[ROOT_PATH_ENV_VAR] = config.root_path
     os.environ[READ_ONLY_ENV_VAR] = '1' if config.read_only else '0'
 
     logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG)
 
-    api_path = f'{config.root_path}{API_CONFIG["PREFIX"]}'
-    if config.root_path:
-        location = f'{host}:{port} (API path behind proxy: {api_path})'
-    elif port == 0:
+    api_path = API_CONFIG['PREFIX']
+    if port == 0:
         location = f'{host} (port assigned on startup; API path: {api_path})'
     else:
         display_host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
         if ':' in display_host and not display_host.startswith('['):
             display_host = f'[{display_host}]'
         location = f'http://{display_host}:{port}{api_path}'
+    if config.root_path:
+        location += f' (proxied on {config.root_path})'
 
-    LOGGER.info('Starting REST API (read_only=%s, watch=%s) on %s', config.read_only, watch, location)
+    LOGGER.info(
+        'Serving `%s` profile (%s) on %s',
+        selected_profile.name,
+        'read-only' if config.read_only else 'read-write',
+        location,
+    )
 
     uvicorn.run(
         'aiida_restapi.main:create_app',
