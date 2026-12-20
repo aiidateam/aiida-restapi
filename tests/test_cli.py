@@ -59,7 +59,7 @@ def test_start_accepts_explicit_profile(monkeypatch):
         loaded_profiles.append(profile)
         return SimpleNamespace(name=profile)
 
-    monkeypatch.setattr('aiida.load_profile', load_profile)
+    monkeypatch.setattr('aiida_restapi.cli.main.load_profile', load_profile)
 
     def run_server(*args, **kwargs):
         worker_configs.append((load_config(), kwargs))
@@ -117,7 +117,7 @@ def test_cli_uses_file_settings_when_options_are_omitted(tmp_path, monkeypatch):
         loaded_profiles.append(profile)
         return SimpleNamespace(name=profile)
 
-    monkeypatch.setattr('aiida.load_profile', load_profile)
+    monkeypatch.setattr('aiida_restapi.cli.main.load_profile', load_profile)
 
     def run_server(*args, **kwargs):
         worker_configs.append((load_config(), kwargs))
