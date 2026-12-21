@@ -28,6 +28,20 @@ def test_get_server_info_without_loaded_profile(client: TestClient, monkeypatch)
     assert response.json()['profile_uuid'] is None
 
 
+def test_calculation_entry_points_are_available_in_read_only_mode(read_only_app, monkeypatch):
+    monkeypatch.setattr(
+        'aiida_restapi.routers.entry_points.get_entry_point_names',
+        lambda group: ['example.second', 'example.first', 'example.first'] if group == 'aiida.calculations' else [],
+    )
+    response = TestClient(read_only_app).get('/entry-points/calculations')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('application/vnd.api+json')
+    assert response.json()['data'] == [
+        {'type': 'calculation-entry-points', 'id': 'example.first', 'attributes': {'name': 'example.first'}},
+        {'type': 'calculation-entry-points', 'id': 'example.second', 'attributes': {'name': 'example.second'}},
+    ]
+
+
 def test_get_server_endpoints(client: TestClient):
     response = client.get('/server/endpoints')
     assert response.status_code == 200

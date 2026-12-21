@@ -171,6 +171,15 @@ class InstalledCodeTestAttributes(Attributes):
 InstalledCodeTestDocument = JsonApiResourceDocument[Resource[InstalledCodeTestAttributes]]
 
 
+class CalculationEntryPointAttributes(Attributes):
+    """The registered name of a calculation entry point."""
+
+    name: str
+
+
+CalculationEntryPointsDocument = JsonApiCollectionDocument[Resource[CalculationEntryPointAttributes]]
+
+
 class ProcessStatusAttributes(pdt.BaseModel):
     """Status details for a process node."""
 

@@ -37,6 +37,9 @@ from aiida_restapi.routers import (
     tests,
     users,
 )
+from aiida_restapi.routers import (
+    entry_points as entry_points_router,
+)
 from aiida_restapi.services.diagnostics import ResourceDiagnosticsBusyError
 
 PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
@@ -125,6 +128,7 @@ def create_app() -> FastAPI:
         processes,
         daemon,
         tests,
+        entry_points_router,
     ):
         if hasattr(module, 'handle_request_validation_errors'):
             request_validation_error_handlers.append(module.handle_request_validation_errors)
