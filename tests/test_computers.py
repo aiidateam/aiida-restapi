@@ -6,6 +6,260 @@ import pytest
 from aiida import orm
 from fastapi.testclient import TestClient
 
+from aiida_restapi.services import computer as computer_test
+from aiida_restapi.services import diagnostics
+
+
+def test_computer_test_runs_local_checks_and_cleans_up(client: TestClient, tmp_path):
+    """Run the real local transport and scheduler checks without leaving probe files."""
+    workdir = tmp_path / 'workdir'
+    computer = orm.Computer(
+        label='test-local-diagnostics',
+        hostname='localhost',
+        workdir=str(workdir),
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 200, response.text
+    result = response.json()['data']['attributes']
+    assert result['status'] == 'completed'
+    assert {check['name']: check['status'] for check in result['checks']} == {
+        'connection': 'passed',
+        'shell': 'passed',
+        'scheduler': 'passed',
+        'username': 'passed',
+        'workdir': 'passed',
+        'cleanup': 'passed',
+    }
+    assert result['cleanup'] == 'complete'
+    assert list(workdir.iterdir()) == []
+
+
+def test_computer_test_reports_workdir_failure(client: TestClient, tmp_path):
+    """A failed work-directory check is not reported as a successful test."""
+    parent = tmp_path / 'file'
+    parent.write_text('not a directory', encoding='utf-8')
+    computer = orm.Computer(
+        label='test-bad-workdir',
+        hostname='localhost',
+        workdir=str(parent / 'workdir'),
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 200, response.text
+    checks = {check['name']: check for check in response.json()['data']['attributes']['checks']}
+    assert checks['workdir']['status'] == 'failed'
+    assert str(tmp_path) not in response.text
+
+
+def test_computer_test_rejects_unsafe_ssh_configuration(client: TestClient):
+    """Existing permissive host-key policies must not be used by diagnostics."""
+    computer = orm.Computer(
+        label='unsafe-test',
+        hostname='example.test',
+        transport_type='core.ssh',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure(key_policy='AutoAddPolicy')
+    response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 422
+
+
+def test_computer_test_accepts_proxy_command(client: TestClient, monkeypatch):
+    """Diagnostics accept proxy settings without running a real remote command."""
+    computer = orm.Computer(
+        label='proxy-test', hostname='example.test', transport_type='core.ssh', scheduler_type='core.direct'
+    ).store()
+    computer.configure(proxy_command='custom-proxy example.test')
+
+    async def fake_diagnostics(*_args):
+        return {'status': 'completed', 'checks': [], 'cleanup': 'not_needed'}
+
+    monkeypatch.setattr(diagnostics, 'run_diagnostics', fake_diagnostics)
+    response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 200, response.text
+
+
+def test_computer_diagnostics_opens_configured_proxy(client: TestClient, tmp_path):
+    """The diagnostic worker uses the configured proxy when opening the transport."""
+    import shlex
+    import sys
+
+    marker = tmp_path / 'proxy-started'
+    command = shlex.join(
+        [sys.executable, '-c', 'from pathlib import Path; import sys; Path(sys.argv[1]).touch()', str(marker)]
+    )
+    computer = orm.Computer(
+        label='proxy-worker', hostname='example.test', transport_type='core.ssh', scheduler_type='core.direct'
+    ).store()
+    computer.configure(username='someone', proxy_command=command, timeout=2)
+    result = computer_test.check_computer(computer, tmp_path)
+    assert marker.exists()
+    assert result['checks'][0]['status'] == 'failed'
+
+
+def test_computer_test_reports_timeout(client: TestClient, monkeypatch, tmp_path):
+    """Interrupted diagnostics cannot claim cleanup succeeded."""
+    from functools import partial
+    from tempfile import TemporaryDirectory
+
+    computer = orm.Computer(
+        label='timeout-test',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    monkeypatch.setattr(diagnostics, 'TEST_TIMEOUT_SECONDS', 0)
+    monkeypatch.setattr(diagnostics.tempfile, 'TemporaryDirectory', partial(TemporaryDirectory, dir=tmp_path))
+    response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 200
+    assert response.json()['data']['attributes'] == {'status': 'timed_out', 'checks': [], 'cleanup': 'unknown'}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_computer_test_terminates_worker_descendants():
+    """A timed-out local scheduler command must not keep running as a worker child."""
+    import subprocess
+    import sys
+
+    import psutil
+
+    script = (
+        'import subprocess, sys, time; '
+        'child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]); '
+        'print(child.pid, flush=True); time.sleep(60)'
+    )
+    with subprocess.Popen([sys.executable, '-c', script], stdout=subprocess.PIPE, text=True) as worker:
+        assert worker.stdout is not None
+        child = psutil.Process(int(worker.stdout.readline()))
+        try:
+            diagnostics._terminate_tree(worker.pid)
+            worker.wait(timeout=5)
+            _, alive = psutil.wait_procs([child], timeout=5)
+            assert not alive or all(process.status() == psutil.STATUS_ZOMBIE for process in alive)
+        finally:
+            if child.is_running() and child.status() != psutil.STATUS_ZOMBIE:
+                child.kill()
+            if worker.poll() is None:
+                worker.kill()
+
+
+def test_computer_test_terminates_known_children_if_worker_already_exited(monkeypatch):
+    """A worker exiting between discovery and termination must not skip its children."""
+    from unittest.mock import Mock
+
+    import psutil
+
+    child = Mock()
+    worker = Mock()
+    worker.children.return_value = [child]
+    worker.kill.side_effect = psutil.NoSuchProcess(1)
+    monkeypatch.setattr(diagnostics.psutil, 'Process', lambda pid: worker)
+    diagnostics._terminate_tree(1)
+    child.kill.assert_called_once_with()
+
+
+def test_computer_test_rejects_excess_concurrency(client: TestClient):
+    """Diagnostics are rejected rather than queued without bound."""
+    computer = orm.Computer(
+        label='capacity-test',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    with diagnostics._slots, diagnostics._slots:
+        response = client.post(f'/computers/{computer.uuid}/test')
+    assert response.status_code == 503
+    assert response.json()['errors'][0]['status'] == '503'
+
+
+def test_default_user_routes_ignore_detached_cached_user(client: TestClient, monkeypatch, tmp_path):
+    """Computer operations use a fresh user even when AiiDA's cached user is detached."""
+    from aiida.orm.users import UserCollection
+
+    computer = orm.Computer(
+        label='detached-user-test',
+        hostname='localhost',
+        workdir=str(tmp_path / 'workdir'),
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+
+    class DetachedUser:
+        @property
+        def pk(self):
+            raise RuntimeError('Cached user is detached')
+
+    monkeypatch.setattr(UserCollection, 'get_default', lambda self: DetachedUser())
+    assert client.get('/users/default').status_code == 200
+    assert client.get(f'/computers/{computer.uuid}/configuration').status_code == 200
+    response = client.patch(
+        f'/computers/{computer.uuid}/configuration',
+        json={'data': {'type': 'computer-configuration', 'id': computer.uuid, 'attributes': {'safe_interval': 2.0}}},
+    )
+    assert response.status_code == 200
+    assert client.post(f'/computers/{computer.uuid}/test').status_code == 200
+
+
+def test_computer_test_reports_cleanup_failure(monkeypatch, tmp_path):
+    """Cleanup failures are separate from an otherwise successful transfer."""
+    from aiida.transports.plugins.local import LocalTransport
+
+    computer = orm.Computer(
+        label='cleanup-test',
+        hostname='localhost',
+        workdir=str(tmp_path / 'workdir'),
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+
+    def fail_remove(*args, **kwargs):
+        raise OSError('Sensitive remote details')
+
+    monkeypatch.setattr(LocalTransport, 'remove', fail_remove)
+    result = computer_test.check_computer(computer, tmp_path)
+    checks = {check['name']: check for check in result['checks']}
+    assert checks['workdir']['status'] == 'passed'
+    assert checks['cleanup']['status'] == 'failed'
+    assert result['cleanup'] == 'failed'
+    assert 'Sensitive' not in str(result)
+
+
+def test_computer_test_skips_workdir_when_username_is_unavailable(monkeypatch, tmp_path):
+    """Do not create a work directory using an invalid remote username."""
+    from aiida.transports.plugins.local import LocalTransport
+
+    workdir = tmp_path / 'workdir'
+    computer = orm.Computer(
+        label='missing-username-test',
+        hostname='localhost',
+        workdir=str(workdir),
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    monkeypatch.setattr(LocalTransport, 'whoami', lambda self: '')
+    result = computer_test.check_computer(computer, tmp_path)
+    checks = {check['name']: check['status'] for check in result['checks']}
+    assert checks['username'] == 'failed'
+    assert checks['workdir'] == 'skipped'
+    assert not workdir.exists()
+
+
+def test_computer_test_unavailable_read_only(read_only_app):
+    """Testing creates remote files and cannot be invoked in read-only mode."""
+    with TestClient(read_only_app) as readonly_client:
+        response = readonly_client.post('/computers/1/test')
+    assert response.status_code == 404
+
 
 def test_get_computer_schema(client: TestClient):
     """Test retrieving the computer schema."""

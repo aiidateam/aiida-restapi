@@ -87,6 +87,25 @@ class ComputerConfigurationAttributes(Attributes):
 ComputerConfigurationDocument = JsonApiResourceDocument[Resource[ComputerConfigurationAttributes]]
 
 
+class ComputerTestCheck(pdt.BaseModel):
+    """Outcome of one diagnostic; details never contain remote output."""
+
+    name: t.Literal['connection', 'shell', 'scheduler', 'username', 'workdir', 'cleanup']
+    status: t.Literal['passed', 'failed', 'skipped']
+    detail: str | None = None
+
+
+class ComputerTestAttributes(Attributes):
+    """Computer test outcome and cleanup state."""
+
+    status: t.Literal['completed', 'timed_out']
+    checks: list[ComputerTestCheck]
+    cleanup: t.Literal['not_needed', 'complete', 'failed', 'unknown']
+
+
+ComputerTestDocument = JsonApiResourceDocument[Resource[ComputerTestAttributes]]
+
+
 @pdt.with_config(pdt.ConfigDict(extra='forbid', strict=True))
 class ComputerConfigurationInput(TypedDict, total=False):
     """Supported per-user transport options; omitted fields retain their current values."""

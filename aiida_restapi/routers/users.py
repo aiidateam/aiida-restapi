@@ -6,7 +6,6 @@ import typing as t
 
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
-from aiida.common.exceptions import NotExistent
 from fastapi import APIRouter, Depends, Query, Request
 
 from aiida_restapi import query
@@ -15,6 +14,7 @@ from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.aiida import UserCollectionDocument, UserResourceDocument
 from aiida_restapi.services.entity import EntityService
+from aiida_restapi.services.user import load_default_user
 
 read_router = APIRouter(prefix='/users')
 write_router = APIRouter(prefix='/users')
@@ -92,9 +92,7 @@ async def get_users(
 @with_dbenv()
 async def get_default_user(request: Request) -> dict[str, t.Any]:
     """Get the default User for the active AiiDA profile."""
-    user = orm.User.collection.get_default()
-    if user is None:
-        raise NotExistent('The active AiiDA profile has no default User.')
+    user = load_default_user()
     available_computers = (
         orm.QueryBuilder()
         .append(

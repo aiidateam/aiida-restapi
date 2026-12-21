@@ -21,9 +21,11 @@ from aiida_restapi.jsonapi.models.aiida import (
     ComputerConfigurationDocument,
     ComputerConfigurationInputDocument,
     ComputerResourceDocument,
+    ComputerTestDocument,
 )
 from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument, JsonApiResourceDocument
 from aiida_restapi.services import computer as computer_service
+from aiida_restapi.services import diagnostics
 from aiida_restapi.services.entity import EntityService
 
 read_router = APIRouter(prefix='/computers')
@@ -249,3 +251,22 @@ async def configure_computer(
         }
     }
 
+
+@write_router.post(
+    '/{identifier}/test',
+    response_class=JsonApiResponse,
+    response_model=ComputerTestDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Computer or default user configuration not found'},
+        422: {'model': errors.RequestValidationError, 'description': 'Unsupported or disabled Computer configuration'},
+        503: {'description': 'Diagnostic capacity exhausted'},
+    },
+)
+@with_dbenv()
+async def test_computer(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
+    """Run connection, shell, scheduler, username, and temporary-file transfer checks."""
+    computer = service.load_one(identifier)
+    computer_service.validate_computer_for_testing(computer)
+    attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, computer.uuid, 'computer')
+    return {'data': {'type': 'computer-test', 'id': computer.uuid, 'attributes': attributes}}

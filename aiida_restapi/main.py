@@ -36,6 +36,7 @@ from aiida_restapi.routers import (
     tests,
     users,
 )
+from aiida_restapi.services.diagnostics import ResourceDiagnosticsBusyError
 
 PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
 PLUGIN_NAME_PATTERN = re.compile(r'[A-Za-z0-9_-]+\Z')
@@ -163,6 +164,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.LicensingException: 451,
             restapi_exceptions.JsonApiException: 500,
             DaemonException: 500,
+            ResourceDiagnosticsBusyError: 503,
             Exception: 500,
         }.items()
     }

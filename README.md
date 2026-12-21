@@ -20,6 +20,8 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   authentication parameters
 - `/computers/{identifier}/configuration` (PATCH) configures the Computer for
   the profile's default user using the contract described below
+- `/computers/{identifier}/test` (POST) runs bounded Computer diagnostics with
+  individual check results and explicit temporary-file cleanup status
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
@@ -64,6 +66,25 @@ existing configuration. Callers should serialize concurrent updates to the
 same configuration. A successful response contains only configured and enabled
 status, never authentication parameters. The API does not provide authorization;
 deployments must protect this state-changing operation.
+
+## Computer diagnostics
+
+`POST /v0/profiles/{profile_uuid}/computers/{identifier}/test` runs checks
+using AiiDA's transport and scheduler for the default user. It opens a
+connection, executes commands, queries the scheduler, determines the remote
+username, and creates the configured work directory if necessary. It then
+uploads and retrieves a temporary file in a uniquely named
+`.aiida-restapi-test-*` directory and attempts to remove that directory.
+The response lists each check's status without remote output or credentials.
+Only enabled `core.local` and strict `core.ssh` configurations are supported.
+An SSH proxy command, if configured, runs on the API host. This operation is
+unavailable in read-only mode and must be protected by deployment authorization.
+
+The worker is limited to 60 seconds. A timeout or interrupted request may leave
+a remote probe directory, or commands still running remotely; cleanup is
+reported as unknown in the timeout response. A failed cleanup is reported
+separately. Login-shell performance is not measured. These diagnostics do not
+submit a job or prove a calculation will succeed.
 
 ## Process endpoints
 
