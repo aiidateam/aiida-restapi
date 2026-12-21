@@ -292,6 +292,10 @@ are mounted at `/v0/profiles/{profile_uuid}/plugins/aiidalab_qe/` and appear in 
 In read-only mode, only `read_router` is mounted, including any read-only POST
 routes; `write_router` is omitted. Plugin routes must follow the API's response
 conventions and document their side effects.
+WebSocket routes are also profile-scoped and must be placed in the write router
+when they can change state. Their owning plugin must document the protocol and
+enforce appropriate authorization and origin checks; HTTP JSON:API conventions
+do not apply to WebSocket messages.
 Deployments must treat installed router plugins as trusted code. Use built-in
 AiiDA write endpoints for generic node creation and process submission.
 Install the plugin package into the same Python environment as the REST API
