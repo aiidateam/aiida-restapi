@@ -17,14 +17,14 @@ from aiida.plugins.entry_point import load_entry_point_from_string
 
 from aiida_restapi.common.results import PaginatedResults
 from aiida_restapi.common.types import EntityIdentifier
-from aiida_restapi.models.process import (
+from aiida_restapi.jsonapi.models.aiida import (
     CalcJobOutputAttributes,
     ProcessActionAttributes,
     ProcessReportAttributes,
     ProcessReportResource,
     ProcessStatusAttributes,
-    ProcessSubmission,
 )
+from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.query import CollectionQueryParams
 
 from .entity import EntityService

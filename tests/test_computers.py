@@ -71,6 +71,67 @@ def test_get_computer_metadata(client: TestClient):
     assert response.json()['data']['attributes'] == metadata
 
 
+def test_computer_configuration_status_does_not_expose_auth_params(client: TestClient):
+    """Report default-user configuration and enabled state without authentication parameters."""
+    computer = orm.Computer(
+        label='config-status',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    other_user = orm.User(email='other@example.test').store()
+    computer.configure(user=other_user, safe_interval=15.0)
+    configured_computer = orm.Computer(
+        label='configured-status',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    authinfo = configured_computer.configure(safe_interval=12.0)
+    authinfo.enabled = False
+    enabled_computer = orm.Computer(
+        label='enabled-status',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    enabled_computer.configure()
+    response = client.get(f'/computers/{computer.uuid}/configuration')
+    assert response.status_code == 200
+    assert response.json()['data']['attributes'] == {'configured': False}
+
+    response = client.get(f'/computers/{configured_computer.uuid}/configuration')
+    assert response.status_code == 200
+    assert response.json()['data']['id'] == configured_computer.uuid
+    assert response.json()['data']['attributes'] == {'configured': True, 'enabled': False}
+    assert 'safe_interval' not in response.text
+
+    response = client.get(f'/computers/{enabled_computer.uuid}/configuration')
+    assert response.status_code == 200
+    assert response.json()['data']['attributes'] == {'configured': True, 'enabled': True}
+
+
+def test_computer_configuration_status_missing_computer(client: TestClient):
+    """A missing Computer returns a JSON:API not-found error."""
+    response = client.get('/computers/00000000-0000-0000-0000-000000000000/configuration')
+    assert response.status_code == 404
+    assert response.json()['errors'][0]['status'] == '404'
+
+
+def test_computer_configuration_status_available_read_only(read_only_app):
+    """Configuration status remains available when writes are disabled."""
+    computer = orm.Computer(
+        label='readonly-config-status',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    with TestClient(read_only_app) as readonly_client:
+        response = readonly_client.get(f'/computers/{computer.uuid}/configuration')
+    assert response.status_code == 200
+    assert response.json()['data']['attributes'] == {'configured': False}
+
+
 def test_create_computer(client: TestClient):
     """Test creating a new computer."""
     response = client.post(

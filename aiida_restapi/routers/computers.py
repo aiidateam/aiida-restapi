@@ -13,8 +13,13 @@ from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
-from aiida_restapi.jsonapi.models.aiida import ComputerCollectionDocument, ComputerResourceDocument
+from aiida_restapi.jsonapi.models.aiida import (
+    ComputerCollectionDocument,
+    ComputerConfigurationDocument,
+    ComputerResourceDocument,
+)
 from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
+from aiida_restapi.services import computer as computer_service
 from aiida_restapi.services.entity import EntityService
 
 read_router = APIRouter(prefix='/computers')
@@ -146,6 +151,29 @@ async def get_computer_metadata(
         child_type='metadata',
         include=query_params.include,
     )
+
+
+@read_router.get(
+    '/{identifier}/configuration',
+    response_class=JsonApiResponse,
+    response_model=ComputerConfigurationDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Computer or default user not found'},
+        422: {'model': errors.RequestValidationError, 'description': 'Validation Error'},
+    },
+)
+@with_dbenv()
+async def get_computer_configuration(identifier: EntityIdentifier) -> dict[str, t.Any]:
+    """Get non-sensitive Computer configuration status for the default user."""
+    computer = service.load_one(identifier)
+    return {
+        'data': {
+            'type': 'computer-configuration',
+            'id': computer.uuid,
+            'attributes': computer_service.configuration_status(computer),
+        }
+    }
 
 
 @write_router.post(

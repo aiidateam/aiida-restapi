@@ -15,6 +15,9 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - `/users` (GET/POST), `/users/<id>` (GET), and `/users/default` (GET)
   endpoints; the default User resource includes the UUIDs of Computers enabled
   for that user in JSON:API `meta`, without exposing AuthInfo credentials
+- `/computers/{identifier}/configuration` (GET) reports whether the Computer
+  is configured and enabled for the profile's default user, without returning
+  authentication parameters
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
