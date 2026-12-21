@@ -692,3 +692,39 @@ def test_create_computer(client: TestClient):
     assert attributes['hostname'] == 'fake_host'
     assert attributes['transport_type'] == 'core.local'
     assert attributes['scheduler_type'] == 'core.pbspro'
+    assert orm.load_computer(attributes['uuid']).pk == int(response.json()['data']['id'])
+
+
+def test_create_computer_with_job_settings(client: TestClient):
+    """Computer creation preserves job configuration through the REST contract."""
+    response = client.post(
+        '/computers',
+        json={
+            'label': 'job-settings',
+            'description': 'A test Computer',
+            'hostname': 'localhost',
+            'transport_type': 'core.local',
+            'scheduler_type': 'core.direct',
+            'metadata': {
+                'workdir': '/tmp/{username}/aiida',
+                'shebang': '#!/bin/sh',
+                'mpirun_command': ['mpirun', '-np', '{tot_num_mpiprocs}'],
+                'default_mpiprocs_per_machine': 8,
+                'default_memory_per_machine': 1024,
+                'prepend_text': 'module load mpi',
+                'append_text': 'echo finished',
+                'use_double_quotes': True,
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    computer = orm.load_computer(response.json()['data']['attributes']['uuid'])
+    assert computer.description == 'A test Computer'
+    assert computer.get_workdir() == '/tmp/{username}/aiida'
+    assert computer.get_shebang() == '#!/bin/sh'
+    assert computer.get_mpirun_command() == ['mpirun', '-np', '{tot_num_mpiprocs}']
+    assert computer.get_default_mpiprocs_per_machine() == 8
+    assert computer.get_default_memory_per_machine() == 1024
+    assert computer.get_prepend_text() == 'module load mpi'
+    assert computer.get_append_text() == 'echo finished'
+    assert computer.get_use_double_quotes() is True
