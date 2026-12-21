@@ -17,5 +17,9 @@ class InvalidRequestError(Exception):
     """Exception raised when request data is invalid for an API endpoint."""
 
 
+class ConfigurationConflict(Exception):
+    """A configuration presence precondition did not match."""
+
+
 class ProfileUnavailable(Exception):
     """Exception raised when a requested profile is not served by the API."""

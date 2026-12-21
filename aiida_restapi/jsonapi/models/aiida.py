@@ -6,6 +6,7 @@ from datetime import datetime
 import pydantic as pdt
 from aiida import orm
 from aiida.common.pydantic import get_metadata
+from typing_extensions import TypedDict
 
 from .base import Attributes, JsonApiCollectionDocument, JsonApiResourceDocument, Resource
 
@@ -84,6 +85,59 @@ class ComputerConfigurationAttributes(Attributes):
 
 
 ComputerConfigurationDocument = JsonApiResourceDocument[Resource[ComputerConfigurationAttributes]]
+
+
+@pdt.with_config(pdt.ConfigDict(extra='forbid', strict=True))
+class ComputerConfigurationInput(TypedDict, total=False):
+    """Supported per-user transport options; omitted fields retain their current values."""
+
+    username: str
+    port: t.Annotated[int, pdt.Field(ge=1, le=65535)]
+    look_for_keys: bool
+    key_filename: str
+    timeout: t.Annotated[int, pdt.Field(gt=0)]
+    allow_agent: bool
+    proxy_jump: str
+    proxy_command: str
+    compress: bool
+    gss_auth: bool
+    gss_kex: bool
+    gss_deleg_creds: bool
+    gss_host: str
+    load_system_host_keys: bool
+    key_policy: t.Literal['RejectPolicy']
+    use_login_shell: bool
+    safe_interval: t.Annotated[float, pdt.Field(ge=0, allow_inf_nan=False)]
+
+
+class ComputerConfigurationInputMeta(pdt.BaseModel):
+    """Optional precondition on the default user's configuration presence."""
+
+    model_config = pdt.ConfigDict(extra='forbid', strict=True)
+
+    expected_configured: t.Annotated[
+        bool,
+        pdt.Field(description='Expected configuration presence; not an atomic or versioned concurrency check.'),
+    ]
+
+
+class ComputerConfigurationInputResource(pdt.BaseModel):
+    """JSON:API resource identifying the Computer to configure."""
+
+    model_config = pdt.ConfigDict(extra='forbid')
+
+    type: t.Literal['computer-configuration']
+    id: str
+    attributes: ComputerConfigurationInput
+    meta: ComputerConfigurationInputMeta | None = None
+
+
+class ComputerConfigurationInputDocument(pdt.BaseModel):
+    """JSON:API request for a partial Computer configuration update."""
+
+    model_config = pdt.ConfigDict(extra='forbid')
+
+    data: ComputerConfigurationInputResource
 
 
 class ProcessStatusAttributes(pdt.BaseModel):

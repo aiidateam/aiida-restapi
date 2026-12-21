@@ -7,18 +7,22 @@ import typing as t
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 
 from aiida_restapi import query
+from aiida_restapi.common.exceptions import InvalidRequestError
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
+from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.aiida import (
     ComputerCollectionDocument,
     ComputerConfigurationDocument,
+    ComputerConfigurationInputDocument,
     ComputerResourceDocument,
 )
-from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
+from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument, JsonApiResourceDocument
 from aiida_restapi.services import computer as computer_service
 from aiida_restapi.services.entity import EntityService
 
@@ -26,6 +30,17 @@ read_router = APIRouter(prefix='/computers')
 write_router = APIRouter(prefix='/computers')
 
 service = EntityService[orm.Computer, orm.Computer.ReadModel](orm.Computer)
+
+
+def handle_request_validation_errors(request: Request, exception: RequestValidationError) -> JsonApiResponse | None:
+    """Avoid reflecting potentially sensitive configuration values in validation errors."""
+    if getattr(request.scope.get('route'), 'endpoint', None) is configure_computer:
+        return jsonapi_error(
+            request,
+            InvalidRequestError('Invalid Computer configuration request. Check the supported options and types.'),
+            422,
+        )
+    return None
 
 
 @read_router.get(
@@ -202,3 +217,35 @@ async def create_computer(
         resource_identity=orm.Computer.identity_field,
         resource_type='computers',
     )
+
+
+@write_router.patch(
+    '/{identifier}/configuration',
+    response_class=JsonApiResponse,
+    response_model=ComputerConfigurationDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Computer or default user not found'},
+        409: {'model': JsonApiErrorDocument, 'description': 'Computer configuration presence changed'},
+        422: {'model': errors.RequestValidationError, 'description': 'Invalid Computer configuration'},
+    },
+)
+@with_dbenv()
+async def configure_computer(
+    identifier: EntityIdentifier,
+    document: ComputerConfigurationInputDocument,
+) -> dict[str, t.Any]:
+    """Partially configure the Computer for the default user without returning authentication parameters."""
+    computer = service.load_one(identifier)
+    if document.data.id != computer.uuid:
+        raise InvalidRequestError('Configuration resource ID must match the Computer UUID.')
+    expected_configured = document.data.meta.expected_configured if document.data.meta is not None else None
+    attributes = computer_service.configure(computer, document.data.attributes, expected_configured)
+    return {
+        'data': {
+            'type': 'computer-configuration',
+            'id': computer.uuid,
+            'attributes': attributes,
+        }
+    }
+

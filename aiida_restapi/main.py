@@ -145,6 +145,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.NotExistent: 404,
             FileNotFoundError: 404,
             aiida_exceptions.MultipleObjectsError: 409,
+            restapi_exceptions.ConfigurationConflict: 409,
             restapi_exceptions.ProfileUnavailable: 409,
             aiida_exceptions.ValidationError: 422,
             pdt.ValidationError: 422,
