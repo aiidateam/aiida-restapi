@@ -159,6 +159,18 @@ class ComputerConfigurationInputDocument(pdt.BaseModel):
     data: ComputerConfigurationInputResource
 
 
+class InstalledCodeTestAttributes(Attributes):
+    """Outcome of an InstalledCode executable check."""
+
+    status: t.Literal['passed', 'failed', 'skipped', 'timed_out']
+    reason: (
+        t.Literal['relative_path', 'not_file', 'not_executable', 'check_failed', 'connection_or_check_failed'] | None
+    ) = None
+
+
+InstalledCodeTestDocument = JsonApiResourceDocument[Resource[InstalledCodeTestAttributes]]
+
+
 class ProcessStatusAttributes(pdt.BaseModel):
     """Status details for a process node."""
 

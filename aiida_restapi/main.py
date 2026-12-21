@@ -25,6 +25,7 @@ from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.plugins import PluginRouter
 from aiida_restapi.profiles import require_profile
 from aiida_restapi.routers import (
+    codes,
     computers,
     daemon,
     groups,
@@ -113,7 +114,18 @@ def create_app() -> FastAPI:
     profile_router = APIRouter(prefix='/profiles/{profile_uuid}', dependencies=[Depends(require_profile)])
 
     request_validation_error_handlers: list[RequestValidationErrorHandler] = []
-    for module in (server, users, computers, groups, nodes, querybuilder, processes, daemon, tests):
+    for module in (
+        server,
+        users,
+        codes,
+        computers,
+        groups,
+        nodes,
+        querybuilder,
+        processes,
+        daemon,
+        tests,
+    ):
         if hasattr(module, 'handle_request_validation_errors'):
             request_validation_error_handlers.append(module.handle_request_validation_errors)
         if module is server:

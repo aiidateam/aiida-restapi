@@ -22,6 +22,8 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   the profile's default user using the contract described below
 - `/computers/{identifier}/test` (POST) runs bounded Computer diagnostics with
   individual check results and explicit temporary-file cleanup status
+- `/codes/{identifier}/test` (POST) checks an InstalledCode's
+  absolute executable path without executing the program
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
@@ -85,6 +87,18 @@ a remote probe directory, or commands still running remotely; cleanup is
 reported as unknown in the timeout response. A failed cleanup is reported
 separately. Login-shell performance is not measured. These diagnostics do not
 submit a job or prove a calculation will succeed.
+
+## InstalledCode executable diagnostics
+
+`POST /v0/profiles/{profile_uuid}/codes/{identifier}/test`
+opens the InstalledCode's configured transport and checks whether its absolute
+path is a regular file accessible for execution by the remote user. It runs a
+shell test, but does not execute the program, its prepend commands, or submit a
+job. Relative paths return `skipped`, not success. Results are `passed`,
+`failed`, `skipped`, or `timed_out`; failure and skip reasons are machine
+readable. It uses the same restricted transports and 60-second timeout as
+Computer diagnostics, shares their capacity limit, and is unavailable in
+read-only mode. Login-shell startup commands may have side effects.
 
 ## Process endpoints
 

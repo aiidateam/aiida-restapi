@@ -15,6 +15,8 @@ import psutil
 from aiida import load_profile, orm
 from aiida.manage.configuration import get_config
 
+from aiida_restapi.common.exceptions import InvalidRequestError
+from aiida_restapi.services import code as code_service
 from aiida_restapi.services import computer as computer_service
 
 TEST_TIMEOUT_SECONDS = 60
@@ -43,7 +45,7 @@ def _terminate_tree(pid: int) -> None:
             continue
 
 
-async def run_diagnostics(profile: str, identifier: str, kind: t.Literal['computer']) -> dict[str, t.Any]:
+async def run_diagnostics(profile: str, identifier: str, kind: t.Literal['computer', 'code']) -> dict[str, t.Any]:
     """Run a bounded diagnostic worker and report an interrupted operation.
 
     Cancellation or timeout terminates the worker and its descendants. On a
@@ -80,7 +82,9 @@ async def run_diagnostics(profile: str, identifier: str, kind: t.Literal['comput
             except asyncio.TimeoutError:
                 _terminate_tree(process.pid)
                 await process.wait()
-                return {'status': 'timed_out', 'checks': [], 'cleanup': 'unknown'}
+                if kind == 'computer':
+                    return {'status': 'timed_out', 'checks': [], 'cleanup': 'unknown'}
+                return {'status': 'timed_out'}
             except asyncio.CancelledError:
                 _terminate_tree(process.pid)
                 await process.wait()
@@ -99,6 +103,11 @@ def _run_worker() -> None:
     if kind == 'computer':
         computer = orm.Computer.collection.get(uuid=identifier)
         result = computer_service.check_computer(computer, Path(result_path).parent)
+    elif kind == 'code':
+        code = orm.load_node(identifier)
+        if not isinstance(code, orm.InstalledCode):
+            raise InvalidRequestError('Only InstalledCodes can be tested.')
+        result = code_service.check_installed_code(code)
     else:
         raise ValueError('Unknown diagnostic type.')
     Path(result_path).write_text(json.dumps(result), encoding='utf-8')
