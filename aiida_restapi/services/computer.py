@@ -1,5 +1,7 @@
 """Operations for Computer transport configuration."""
 
+from collections.abc import Mapping
+
 from aiida import orm
 from aiida.common.exceptions import NotExistent
 
@@ -19,4 +21,13 @@ def configuration_status(computer: orm.Computer) -> dict[str, bool]:
     except NotExistent:
         return {'configured': False}
     return {'configured': True, 'enabled': authinfo.enabled}
+
+
+def has_strict_ssh_host_key_policy(options: Mapping[str, object]) -> bool:
+    """Return whether SSH options require verification against trusted host keys.
+
+    :param options: A snapshot of SSH transport options.
+    :return: Whether the effective policy is RejectPolicy.
+    """
+    return options.get('key_policy', 'RejectPolicy') == 'RejectPolicy'
 
