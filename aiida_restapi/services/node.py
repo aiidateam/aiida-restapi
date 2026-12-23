@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing as t
+from pathlib import Path
 from uuid import UUID
 
 from aiida import orm
@@ -18,9 +19,9 @@ from aiida.plugins.entry_point import (
 )
 from aiida.repository import File
 
-from aiida_restapi.common.exceptions import QueryBuilderException
+from aiida_restapi.common.exceptions import InvalidRequestError, QueryBuilderException
 from aiida_restapi.common.results import PaginatedResults
-from aiida_restapi.common.types import NodeModelType, NodeType
+from aiida_restapi.common.types import EntityIdentifier, NodeModelType, NodeType
 from aiida_restapi.config import API_CONFIG
 from aiida_restapi.query import QueryParams
 
@@ -38,6 +39,43 @@ class NodeService(EntityService[NodeType, NodeModelType]):
     DEFAULT_NAMESPACE_LABEL = '~no-entry-point~'
 
     with_key = 'node'
+
+    def export_download(
+        self,
+        identifier: EntityIdentifier,
+        format: str,
+        directory: Path,
+        archive_options: dict[str, t.Any] | None = None,
+    ) -> Path:
+        """Export a node into a caller-owned temporary directory.
+
+        Archive options are forwarded to ``create_archive``. Other formats use the
+        Data node's export API. The caller owns cleanup of the returned file.
+
+        :raises InvalidRequestError: If the node or format does not support the export.
+        :return: Path to the generated download inside ``directory``.
+        """
+        node = self.load_one(identifier)
+        if format == 'archive':
+            from aiida.tools.archive import create_archive
+
+            return create_archive(
+                entities=[node],
+                filename=directory / f'{node.uuid}.aiida',
+                **(archive_options or {}),
+            )
+
+        if isinstance(node, orm.Data) and format in node.get_export_formats():
+            path = directory / f'{node.uuid}.{format}'
+            exported_bytes, _ = node._exportcontent(format)
+            path.write_bytes(exported_bytes)
+            return path
+
+        raise InvalidRequestError(
+            f'The format {format} is not supported. '
+            'The available Data formats can be queried using the /nodes/download_formats endpoint; '
+            'all nodes support archive downloads.'
+        )
 
     def get_projections(self, node_type: str | None = None) -> list[str]:
         """Get projectable properties for the AiiDA entity.

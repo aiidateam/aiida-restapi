@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import typing as t
-from urllib.parse import quote
+from pathlib import Path
 
 import pydantic as pdt
 from aiida import orm
@@ -13,12 +13,17 @@ from aiida.cmdline.utils.decorators import with_dbenv
 from aiida.common import exceptions as aiida_exceptions
 from fastapi import APIRouter, Body, Depends, Form, Query, Request, UploadFile
 from fastapi import exceptions as fastapi_exceptions
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from typing_extensions import TypeAlias
 
 from aiida_restapi import query
 from aiida_restapi.common import exceptions as restapi_exceptions
-from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
+from aiida_restapi.common.responses import (
+    JsonApiResponse,
+    JsonSchemaResponse,
+    download_directory,
+    get_file_download_headers,
+)
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.config import API_CONFIG
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
@@ -462,10 +467,6 @@ def stream_bytes(content: bytes) -> t.Generator[bytes, None, None]:
         yield from handler
 
 
-def get_file_download_headers(filename: str) -> dict[str, str]:
-    return {'Content-Disposition': f"attachment; filename={filename!r}; filename*=UTF-8''{quote(filename)}"}
-
-
 @read_router.get(
     '/{identifier}/repo/contents',
     response_class=StreamingResponse,
@@ -496,7 +497,7 @@ async def get_node_repo_file_contents(
 
 @read_router.get(
     '/{identifier}/download',
-    response_class=StreamingResponse,
+    response_class=FileResponse,
     responses={
         404: {'model': errors.NonExistentError, 'description': 'Resource Not Found'},
         409: {'model': errors.MultipleObjectsError, 'description': 'Multiple Resources Found'},
@@ -505,22 +506,24 @@ async def get_node_repo_file_contents(
     },
 )
 @with_dbenv()
-async def download_node(
+def download_node(
     identifier: EntityIdentifier,
+    directory: t.Annotated[Path, Depends(download_directory, scope='request')],
     format: t.Annotated[
         str | None,
-        Query(description='Format to download the node in'),
+        Query(description='Data export format, or archive for an AiiDA provenance archive of any node'),
     ] = None,
     options: t.Annotated[
         str | None,
         Query(description='Additional options for archive downloads, provided as a JSON string'),
     ] = None,
-) -> StreamingResponse:
-    """Download AiiDA node by identifier (UUID or PK) in a given format (e.g., JSON, archive).
+) -> FileResponse:
+    """Download an AiiDA node by UUID or PK.
 
-    The available download formats can be queried using the /nodes/download_formats/ endpoint.
-    If downloading as an archive, additional options can be provided as a JSON object via the
-    `options` query parameter.
+    Data export formats are listed by /nodes/download_formats. All nodes support
+    ``archive``. Archive traversal options can be supplied as a JSON object via
+    ``options``. Raw process ZIPs are available at /processes/{identifier}/dump.
+    Downloads do not modify AiiDA nodes and work in read-only mode.
     """
 
     if format is None:
@@ -530,37 +533,22 @@ async def download_node(
             'queried using the /nodes/download_formats endpoint.'
         )
 
-    node = service.load_one(identifier)
+    options_dict: dict[str, t.Any] = {}
+    if format == 'archive' and options:
+        try:
+            options_dict = json.loads(options)
+        except json.JSONDecodeError as exc:
+            raise restapi_exceptions.InvalidRequestError(f"Invalid JSON in 'options': {exc.msg}") from exc
+        if not isinstance(options_dict, dict) or {'entities', 'filename'} & options_dict.keys():
+            raise restapi_exceptions.InvalidRequestError(
+                "Archive 'options' must be a JSON object without 'entities' or 'filename'."
+            )
 
-    if format == 'archive':
-        from aiida.tools.archive import create_archive
-
-        filename = f'{node.uuid}.aiida'
-
-        if options:
-            try:
-                options_dict: dict[str, t.Any] = json.loads(options)
-            except json.JSONDecodeError as exc:
-                raise restapi_exceptions.InvalidRequestError(f"Invalid JSON in 'options': {exc.msg}") from exc
-        else:
-            options_dict = {}
-
-        archive_path = create_archive(entities=[node], filename=filename, **(options_dict))
-        exported_bytes = archive_path.read_bytes()
-        archive_path.unlink()
-    elif format in node.get_export_formats():
-        filename = f'{node.uuid}.{format}'
-        exported_bytes, _ = node._exportcontent(format)
-    else:
-        raise restapi_exceptions.InvalidRequestError(
-            f'The format {format} is not supported. '
-            'The available download formats can be queried using the /nodes/download_formats/ endpoint.'
-        )
-
-    return StreamingResponse(
-        stream_bytes(exported_bytes),
+    path = service.export_download(identifier, format, directory, options_dict)
+    return FileResponse(
+        path,
         media_type=f'application/{"zip" if format == "archive" else format}',
-        headers=get_file_download_headers(filename),
+        headers=get_file_download_headers(path.name),
     )
 
 

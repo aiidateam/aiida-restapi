@@ -55,6 +55,40 @@ Active processes can be controlled with `POST /v0/processes/{uuid}/play`,
 and may leave remote jobs orphaned; clients should require explicit
 confirmation before using it.
 
+## Node downloads
+
+`GET /v0/nodes/{identifier}/download?format=...` returns an attachment and
+remains available in read-only mode. Supported formats are:
+
+- Data exports listed by `/v0/nodes/download_formats` (for example `json`).
+- `archive`: an AiiDA `.aiida` archive of the node and its provenance.
+  The optional `options` query parameter is a JSON object forwarded to
+  `create_archive`; `entities` and `filename` are reserved by the server.
+  For a workflow-only export that does not traverse backwards to parent
+  processes or creators of its inputs, pass
+  `{"call_calc_backward":false,"call_work_backward":false,"create_backward":false}`.
+
+Unsupported formats and malformed archive options return JSON:API validation
+errors (422).
+Export generation runs outside the event loop, and files are served from
+request-owned temporary directories cleaned up after the response. Concurrent
+exports of the same node do not share files or write into the server's working
+directory.
+
+## Process dumps
+
+`GET /v0/processes/{identifier}/dump` downloads a ZIP of a terminated, sealed
+process's `ProcessNode.dump()` output, including called subprocesses and their
+stored simulation input/retrieved files, organized using AiiDA's directory layout.
+This is not an importable AiiDA archive and does not fetch remote working-directory
+files. Use the node download endpoint with `format=archive` for an AiiDA archive.
+
+Process dumps are available in read-only mode and do not change provenance.
+Non-process or active/unsealed nodes return JSON:API validation errors (422);
+missing processes return 404. Generation runs outside the event loop and uses
+request-owned temporary files with the same cleanup lifecycle as node downloads.
+The node download endpoint does not expose a `raw` format.
+
 ## Installation
 
 ```shell
