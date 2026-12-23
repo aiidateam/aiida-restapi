@@ -18,6 +18,7 @@ const argumentsRow = document.getElementById("argumentsRow");
 const nodeTypeSelect = document.getElementById("nodeTypeSelect");
 
 const API_PREFIX = document.body.dataset.apiPrefix;
+const METADATA_PREFIX = document.body.dataset.metadataPrefix;
 const constructorSupportCache = new Map();
 
 function getWriteMode() {
@@ -73,8 +74,8 @@ async function supportsConstructor(nodeType) {
   }
 
   const endpoint =
-    API_PREFIX +
-    "/nodes/schema?type=" +
+    METADATA_PREFIX +
+    "/schemas/nodes?type=" +
     encodeURIComponent(nodeType) +
     "&which=constructor";
 

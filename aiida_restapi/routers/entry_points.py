@@ -6,10 +6,10 @@ from fastapi import APIRouter
 from aiida_restapi.common.responses import JsonApiResponse
 from aiida_restapi.jsonapi.models.aiida import CalculationEntryPointsDocument
 
-read_router = APIRouter(prefix='/entry-points')
+metadata_router = APIRouter(prefix='/entry-points')
 
 
-@read_router.get(
+@metadata_router.get(
     '/calculations',
     response_class=JsonApiResponse,
     response_model=CalculationEntryPointsDocument,

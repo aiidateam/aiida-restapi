@@ -210,5 +210,5 @@ def _get_endpoints(request: Request) -> list[dict]:
 def _get_route_group(path: str) -> str | None:
     """Return the group of an endpoint path."""
     prefix = re.escape(API_CONFIG['PREFIX'])
-    match = re.match(rf'^{prefix}/([^/]+)/?.*', path)
+    match = re.match(rf'^{prefix}(?:/profiles/\{{profile_uuid\}})?/([^/]+)/?.*', path)
     return match.group(1) if match else None

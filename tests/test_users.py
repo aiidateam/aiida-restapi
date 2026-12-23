@@ -10,7 +10,7 @@ from httpx import AsyncClient
 
 def test_get_user_schema(client: TestClient):
     """Test retrieving the user schema."""
-    response = client.get('/users/schema')
+    response = client.get('/v0/schemas/users')
     assert response.status_code == 200
     result = response.json()
     assert 'properties' in result
@@ -19,7 +19,7 @@ def test_get_user_schema(client: TestClient):
 
 def test_get_user_projections(client: TestClient):
     """Test get projections for users."""
-    response = client.get('/users/projections')
+    response = client.get('/v0/projections/users')
     assert response.status_code == 200
     assert response.json() == sorted(orm.User.fields.keys())
 

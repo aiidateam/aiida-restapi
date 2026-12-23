@@ -28,6 +28,7 @@ from aiida_restapi.services import computer as computer_service
 from aiida_restapi.services import diagnostics
 from aiida_restapi.services.entity import EntityService
 
+metadata_router = APIRouter()
 read_router = APIRouter(prefix='/computers')
 write_router = APIRouter(prefix='/computers')
 
@@ -45,8 +46,8 @@ def handle_request_validation_errors(request: Request, exception: RequestValidat
     return None
 
 
-@read_router.get(
-    '/schema',
+@metadata_router.get(
+    '/schemas/computers',
     response_class=JsonSchemaResponse,
     response_model=dict[str, t.Any],
     responses={
@@ -63,8 +64,8 @@ async def get_computers_schema(
     return service.get_schema(which=which)
 
 
-@read_router.get(
-    '/projections',
+@metadata_router.get(
+    '/projections/computers',
     response_model=list[str],
 )
 async def get_computer_projections() -> list[str]:

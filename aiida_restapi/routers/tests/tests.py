@@ -32,6 +32,7 @@ async def test_nodes_mutate(request: Request) -> HTMLResponse:
             'css': css.read_text(),
             'js': js.read_text(),
             'api_prefix': profile_api_path(request),
+            'metadata_prefix': request.app.state.api_path,
             'options': node_types,
         },
     )

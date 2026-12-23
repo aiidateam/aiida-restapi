@@ -22,7 +22,7 @@ if t.TYPE_CHECKING:
 
 def test_get_node_schema(client: TestClient):
     """Test get schema for nodes."""
-    response = client.get('/nodes/schema')
+    response = client.get('/v0/schemas/nodes')
     assert response.status_code == 200
     result = response.json()
     assert 'properties' in result
@@ -45,7 +45,7 @@ def test_get_node_schema(client: TestClient):
 )
 def test_get_node_schema_by_type(client: TestClient, which: str, model: type[BaseModel], name: str):
     """Test get schema for nodes by valid type."""
-    response = client.get(f'/nodes/schema?type=data.core.int.Int.&which={which}')
+    response = client.get(f'/v0/schemas/nodes?type=data.core.int.Int.&which={which}')
     assert response.status_code == 200
     result = response.json()
     assert 'properties' in result
@@ -64,20 +64,20 @@ def test_get_node_schema_by_type(client: TestClient, which: str, model: type[Bas
 
 def test_get_node_schema_by_invalid_type(client: TestClient):
     """Test get schema for nodes with invalid type."""
-    response = client.get('/nodes/schema?type=this_is_not_a_valid_type')
+    response = client.get('/v0/schemas/nodes?type=this_is_not_a_valid_type')
     assert response.status_code == 422
 
 
 def test_get_node_projections(client: TestClient):
     """Test get projections for nodes."""
-    response = client.get('/nodes/projections')
+    response = client.get('/v0/projections/nodes')
     assert response.status_code == 200
     assert response.json() == sorted(orm.Node.fields.keys())
 
 
 def test_get_node_projections_by_type(client: TestClient):
     """Test get projections for nodes by valid type."""
-    response = client.get('/nodes/projections?type=data.core.int.Int.')
+    response = client.get('/v0/projections/nodes?type=data.core.int.Int.')
     assert response.status_code == 200
     result = response.json()
     assert result == sorted(orm.Int.fields.keys())
@@ -87,7 +87,7 @@ def test_get_node_projections_by_type(client: TestClient):
 
 def test_get_node_projections_by_invalid_type(client: TestClient):
     """Test get projections for nodes with invalid type."""
-    response = client.get('/nodes/projections?type=this_is_not_a_valid_type')
+    response = client.get('/v0/projections/nodes?type=this_is_not_a_valid_type')
     assert response.status_code == 422
 
 
@@ -103,7 +103,7 @@ def test_get_nodes_statistics(client: TestClient):
 
 def test_get_download_formats(client: TestClient):
     """Test get download formats for nodes."""
-    response = client.get('/nodes/download_formats')
+    response = client.get('/v0/node-download-formats')
     assert response.status_code == 200
     reference = {
         'data.core.array.ArrayData.|': ['json'],
@@ -294,13 +294,16 @@ def test_get_node_types(client: TestClient):
 
     from aiida_restapi.models.node import NodeType
 
-    response = client.get('/nodes/types')
+    response = client.get('/v0/node-types')
     assert response.status_code == 200
     result = response.json()
     entry_points = get_entry_points('aiida.data') + get_entry_points('aiida.node')
     assert len(result) == len(entry_points) - 1  # `data` entrypoint is excluded
     first = result[0]
     assert NodeType.model_validate(first)
+    assert set(first) == {'label', 'node_type', 'projections', 'node_schema'}
+    assert client.get(first['projections']).status_code == 200
+    assert client.get(first['node_schema']).status_code == 200
 
 
 def test_get_node(client: TestClient, default_nodes: list[str | None]):

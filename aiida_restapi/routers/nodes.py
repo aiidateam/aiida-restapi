@@ -33,6 +33,7 @@ from aiida_restapi.models.node import NodeModelRegistry, NodeStatistics, NodeTyp
 from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.services.node import NodeService
 
+metadata_router = APIRouter()
 read_router = APIRouter(prefix='/nodes')
 write_router = APIRouter(prefix='/nodes')
 
@@ -77,8 +78,8 @@ def handle_request_validation_errors(
     return None
 
 
-@read_router.get(
-    '/schema',
+@metadata_router.get(
+    '/schemas/nodes',
     response_class=JsonSchemaResponse,
     response_model=dict[str, t.Any],
     responses={
@@ -111,14 +112,13 @@ async def get_nodes_schema(
     return Model.model_json_schema()
 
 
-@read_router.get(
-    '/projections',
+@metadata_router.get(
+    '/projections/nodes',
     response_model=list[str],
     responses={
         422: {'model': errors.InvalidNodeTypeError, 'description': 'Invalid Node Type'},
     },
 )
-@with_dbenv()
 async def get_node_projections(
     node_type: t.Annotated[
         str | None,
@@ -149,7 +149,7 @@ async def get_nodes_statistics(user: int | None = None) -> dict[str, t.Any]:
     return backend.query().get_creation_statistics(user_pk=user)
 
 
-@read_router.get('/download_formats')
+@metadata_router.get('/node-download-formats')
 async def get_nodes_download_formats() -> dict[str, t.Any]:
     """Get download formats for AiiDA nodes."""
     return service.get_download_formats()
@@ -186,20 +186,19 @@ async def get_nodes(
     )
 
 
-@read_router.get(
-    '/types',
+@metadata_router.get(
+    '/node-types',
     response_model=list[NodeType],
 )
 async def get_node_types(request: Request) -> list:
     """Get all node types in machine-actionable format."""
-    api_prefix = profile_api_path(request)
+    api_prefix = request.app.state.api_path
     return [
         {
             'label': model_registry.get_node_class_name(node_type),
             'node_type': node_type,
-            'nodes': f'{api_prefix}/nodes?filter[node_type]={node_type}',
-            'projections': f'{api_prefix}/nodes/projections?type={node_type}',
-            'node_schema': f'{api_prefix}/nodes/schema?type={node_type}',
+            'projections': f'{api_prefix}/projections/nodes?type={node_type}',
+            'node_schema': f'{api_prefix}/schemas/nodes?type={node_type}',
         }
         for node_type in sorted(model_registry.get_node_types(), key=model_registry.get_node_class_name)
     ]
@@ -520,7 +519,7 @@ def download_node(
 ) -> FileResponse:
     """Download an AiiDA node by UUID or PK.
 
-    Data export formats are listed by /nodes/download_formats. All nodes support
+    Data export formats are listed by /node-download-formats. All nodes support
     ``archive``. Archive traversal options can be supplied as a JSON object via
     ``options``. Raw process ZIPs are available at /processes/{identifier}/dump.
     Downloads do not modify AiiDA nodes and work in read-only mode.
@@ -530,7 +529,7 @@ def download_node(
         raise restapi_exceptions.InvalidRequestError(
             'Please specify the download format. '
             'The available download formats can be '
-            'queried using the /nodes/download_formats endpoint.'
+            'queried using the /node-download-formats endpoint.'
         )
 
     options_dict: dict[str, t.Any] = {}

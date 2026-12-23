@@ -263,7 +263,7 @@ def test_computer_test_unavailable_read_only(read_only_app):
 
 def test_get_computer_schema(client: TestClient):
     """Test retrieving the computer schema."""
-    response = client.get('/computers/schema')
+    response = client.get('/v0/schemas/computers')
     assert response.status_code == 200
     result = response.json()
     assert 'properties' in result
@@ -272,7 +272,7 @@ def test_get_computer_schema(client: TestClient):
 
 def test_get_computer_projections(client: TestClient):
     """Test get projections for computer."""
-    response = client.get('/computers/projections')
+    response = client.get('/v0/projections/computers')
     assert response.status_code == 200
     assert response.json() == sorted(orm.Computer.fields.keys())
 
