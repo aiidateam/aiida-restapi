@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiida import orm
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from aiida_restapi.config import API_CONFIG
@@ -136,6 +136,50 @@ def test_profile_guard_prevents_plugin_writes(monkeypatch, aiida_profile):
         assert writes == []
         assert client.post(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/mutate').status_code == 200
         assert writes == [True]
+
+
+def test_profile_guard_applies_to_plugin_websockets(monkeypatch, aiida_profile):
+    router = APIRouter()
+    connections = []
+
+    @router.websocket('/interactive')
+    async def interactive(websocket: WebSocket):
+        connections.append(True)
+        await websocket.accept()
+        await websocket.send_json({'status': 'connected'})
+        await websocket.close()
+
+    entry_point = SimpleNamespace(name='test_plugin', load=lambda: PluginRouter(write_router=router))
+    monkeypatch.setattr(
+        'aiida_restapi.main.entry_points',
+        lambda *, group: [entry_point] if group == PLUGIN_ROUTER_ENTRY_POINT_GROUP else [],
+    )
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '0')
+    with TestClient(create_app()) as client:
+        with pytest.raises(WebSocketDisconnect) as error:
+            with client.websocket_connect(
+                '/v0/profiles/00000000000000000000000000000000/plugins/test_plugin/interactive'
+            ):
+                pass
+        assert error.value.code == 1008
+        assert connections == []
+        with client.websocket_connect(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/interactive') as socket:
+            assert socket.receive_json() == {'status': 'connected'}
+        assert connections == [True]
+        with monkeypatch.context() as patch:
+            patch.setattr('aiida_restapi.profiles.get_profile', lambda: None)
+            with pytest.raises(WebSocketDisconnect) as error:
+                with client.websocket_connect(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/interactive'):
+                    pass
+            assert error.value.code == 1008
+        assert connections == [True]
+
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '1')
+    with TestClient(create_app()) as client:
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(f'/v0/profiles/{aiida_profile.uuid}/plugins/test_plugin/interactive'):
+                pass
+        assert connections == [True]
 
 
 @pytest.mark.parametrize('path', ['/daemon/start', '/processes/123/play'])
