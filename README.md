@@ -43,7 +43,7 @@ read-only and reports registration, not whether a plugin can be loaded or run.
 
 ## Environment metadata
 
-The read-only endpoints `/v0/schemas/{entity}` and `/v0/projections/{entity}`
+The read-only endpoints `/v0/{entity}/schema` and `/v0/{entity}/projections`
 describe `users`, `computers`, `groups`, and `nodes`. `/v0/nodes/types` lists
 registered node types with links to their global schema and projections;
 `/v0/nodes/download-formats` lists available data export formats. These routes

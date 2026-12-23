@@ -60,8 +60,8 @@ def test_get_server_endpoints(client: TestClient):
     assert groups['/v0/profiles/{profile_uuid}/nodes'] == 'nodes'
     assert groups['/v0/profiles/{profile_uuid}/computers'] == 'computers'
     for entity in ('users', 'computers', 'groups', 'nodes'):
-        assert groups[f'/v0/schemas/{entity}'] == entity
-        assert groups[f'/v0/projections/{entity}'] == entity
+        assert groups[f'/v0/{entity}/schema'] == entity
+        assert groups[f'/v0/{entity}/projections'] == entity
     assert groups['/v0/nodes/types'] == 'nodes'
     assert groups['/v0/nodes/download-formats'] == 'nodes'
     assert groups['/v0/entry-points/calculations'] == 'entry-points'
@@ -88,8 +88,6 @@ def test_get_server_endpoints_table(client: TestClient):
             resource_path = path.removeprefix(f'{API_CONFIG["PREFIX"]}/profiles/{{profile_uuid}}')
             if resource_path == path:
                 resource_path = path.removeprefix(API_CONFIG['PREFIX'])
-            if resource_path.startswith(('/schemas/', '/projections/')):
-                resource_path = '/' + resource_path.split('/', 2)[2]
             assert resource_path.startswith(f'/{group}')
 
         # Check that those endpoints that should be links are indeed links

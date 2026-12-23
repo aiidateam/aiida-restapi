@@ -70,13 +70,14 @@ def test_root_path_in_server_and_jsonapi_links(monkeypatch, aiida_profile):
         assert response.json()['data']['links']['self'].startswith(f'/proxy/v0/profiles/{aiida_profile.uuid}/users/')
         node_type = client.get('/proxy/v0/nodes/types').json()[0]
         assert set(node_type) == {'label', 'node_type', 'projections', 'node_schema'}
-        for field in ('projections', 'node_schema'):
-            assert node_type[field].startswith('/proxy/v0/')
+        for field, suffix in (('projections', 'projections'), ('node_schema', 'schema')):
+            assert node_type[field].startswith(f'/proxy/v0/nodes/{suffix}?type=')
             assert client.get(node_type[field]).status_code == 200
         page = client.get(f'/proxy/v0/profiles/{aiida_profile.uuid}/tests/nodes/mutate')
         assert page.status_code == 200
         assert 'data-metadata-prefix="/proxy/v0"' in page.text
         assert f'data-api-prefix="/proxy/v0/profiles/{aiida_profile.uuid}"' in page.text
+        assert '"/nodes/schema?type="' in page.text
 
 
 def test_root_path_in_repository_links(monkeypatch, aiida_profile):
@@ -127,14 +128,14 @@ def test_profile_discovery_and_guard(aiida_profile):
 @pytest.mark.parametrize(
     'path, scoped_status',
     [
-        ('/schemas/users', 404),
-        ('/schemas/computers', 404),
-        ('/schemas/groups', 404),
-        ('/schemas/nodes', 404),
-        ('/projections/users', 404),
-        ('/projections/computers', 404),
-        ('/projections/groups', 404),
-        ('/projections/nodes', 404),
+        ('/users/schema', 422),
+        ('/computers/schema', 422),
+        ('/groups/schema', 422),
+        ('/nodes/schema', 422),
+        ('/users/projections', 422),
+        ('/computers/projections', 422),
+        ('/groups/projections', 422),
+        ('/nodes/projections', 422),
         ('/nodes/types', 422),
         ('/nodes/download-formats', 422),
         ('/entry-points/calculations', 404),
@@ -143,7 +144,7 @@ def test_profile_discovery_and_guard(aiida_profile):
 def test_metadata_is_global_and_available_read_only(read_only_app, aiida_profile, path, scoped_status):
     with TestClient(read_only_app) as client:
         assert client.get(f'/v0{path}').status_code == 200
-        # Scoped node paths instead match the node identifier route.
+        # Scoped entity metadata paths instead match the identifier route.
         assert client.get(f'/v0/profiles/{aiida_profile.uuid}{path}').status_code == scoped_status
         unavailable_status = 409 if scoped_status == 422 else 404
         assert client.get(f'/v0/profiles/00000000000000000000000000000000{path}').status_code == unavailable_status

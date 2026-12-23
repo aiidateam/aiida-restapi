@@ -33,7 +33,7 @@ from aiida_restapi.models.node import NodeModelRegistry, NodeStatistics, NodeTyp
 from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.services.node import NodeService
 
-metadata_router = APIRouter()
+metadata_router = APIRouter(prefix='/nodes')
 read_router = APIRouter(prefix='/nodes')
 write_router = APIRouter(prefix='/nodes')
 
@@ -79,7 +79,7 @@ def handle_request_validation_errors(
 
 
 @metadata_router.get(
-    '/schemas/nodes',
+    '/schema',
     response_class=JsonSchemaResponse,
     response_model=dict[str, t.Any],
     responses={
@@ -113,7 +113,7 @@ async def get_nodes_schema(
 
 
 @metadata_router.get(
-    '/projections/nodes',
+    '/projections',
     response_model=list[str],
     responses={
         422: {'model': errors.InvalidNodeTypeError, 'description': 'Invalid Node Type'},
@@ -149,7 +149,7 @@ async def get_nodes_statistics(user: int | None = None) -> dict[str, t.Any]:
     return backend.query().get_creation_statistics(user_pk=user)
 
 
-@metadata_router.get('/nodes/download-formats')
+@metadata_router.get('/download-formats')
 async def get_nodes_download_formats() -> dict[str, t.Any]:
     """Get download formats for AiiDA nodes."""
     return service.get_download_formats()
@@ -187,7 +187,7 @@ async def get_nodes(
 
 
 @metadata_router.get(
-    '/nodes/types',
+    '/types',
     response_model=list[NodeType],
 )
 async def get_node_types(request: Request) -> list:
@@ -197,8 +197,8 @@ async def get_node_types(request: Request) -> list:
         {
             'label': model_registry.get_node_class_name(node_type),
             'node_type': node_type,
-            'projections': f'{api_prefix}/projections/nodes?type={node_type}',
-            'node_schema': f'{api_prefix}/schemas/nodes?type={node_type}',
+            'projections': f'{api_prefix}/nodes/projections?type={node_type}',
+            'node_schema': f'{api_prefix}/nodes/schema?type={node_type}',
         }
         for node_type in sorted(model_registry.get_node_types(), key=model_registry.get_node_class_name)
     ]

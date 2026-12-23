@@ -51,11 +51,11 @@ class NodeType(pdt.BaseModel):
     )
     projections: str = pdt.Field(
         description='The URL to access projectable properties of this node type.',
-        examples=['../projections/nodes?type=data.core.int.Int.'],
+        examples=['../nodes/projections?type=data.core.int.Int.'],
     )
     node_schema: str = pdt.Field(
         description='The URL to access the schema of this node type.',
-        examples=['../schemas/nodes?type=data.core.int.Int.'],
+        examples=['../nodes/schema?type=data.core.int.Int.'],
     )
 
 

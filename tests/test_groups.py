@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 def test_get_group_schema(client: TestClient):
     """Test retrieving the group schema."""
-    response = client.get('/v0/schemas/groups')
+    response = client.get('/v0/groups/schema')
     assert response.status_code == 200
     result = response.json()
     assert 'properties' in result
@@ -18,7 +18,7 @@ def test_get_group_schema(client: TestClient):
 
 def test_get_group_projections(client: TestClient):
     """Test get projections for group."""
-    response = client.get('/v0/projections/groups')
+    response = client.get('/v0/groups/projections')
     assert response.status_code == 200
     assert response.json() == sorted(orm.Group.fields.keys())
 

@@ -22,7 +22,7 @@ from aiida_restapi.jsonapi.models.aiida import (
 from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
 from aiida_restapi.services.entity import EntityService
 
-metadata_router = APIRouter()
+metadata_router = APIRouter(prefix='/groups')
 read_router = APIRouter(prefix='/groups')
 write_router = APIRouter(prefix='/groups')
 
@@ -30,7 +30,7 @@ service = EntityService[orm.Group, orm.Group.ReadModel](orm.Group)
 
 
 @metadata_router.get(
-    '/schemas/groups',
+    '/schema',
     response_class=JsonSchemaResponse,
     response_model=dict[str, t.Any],
     responses={
@@ -48,7 +48,7 @@ async def get_groups_schema(
 
 
 @metadata_router.get(
-    '/projections/groups',
+    '/projections',
     response_model=list[str],
 )
 async def get_group_projections() -> list[str]:

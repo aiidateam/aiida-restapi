@@ -75,7 +75,7 @@ async function supportsConstructor(nodeType) {
 
   const endpoint =
     METADATA_PREFIX +
-    "/schemas/nodes?type=" +
+    "/nodes/schema?type=" +
     encodeURIComponent(nodeType) +
     "&which=constructor";
 
