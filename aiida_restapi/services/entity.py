@@ -245,20 +245,6 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
         entity = self.entity_class.from_model(model).store()
         return entity.serialize(minimal=True)
 
-    def update(self, identifier: EntityIdentifier, model: EntityModelType) -> dict[str, t.Any]:
-        """Update an existing AiiDA entity.
-
-        :param identifier: The identifier of the entity to update.
-        :type identifier: EntityIdentifier
-        :param model: The Pydantic model of the entity to update.
-        :type model: EntityModelType
-        :return: The updated and stored AiiDA `Entity` instance.
-        :rtype: dict[str, t.Any]
-        """
-        entity = self.entity_class.collection.get(**self._lookup_kwargs(identifier))
-        self._apply_update(entity, model)
-        return entity.serialize(minimal=True)
-
     def _lookup_kwargs(self, identifier: EntityIdentifier) -> dict[str, str | int]:
         """Return lookup kwargs for a PK or UUID identifier.
 
@@ -293,13 +279,3 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
                 'may_be_large',
             )
         ]
-
-    def _apply_update(self, entity: orm.Entity, model: EntityModelType) -> None:
-        """Apply changes to stored entity from a model payload.
-
-        :param entity: The AiiDA entity to update.
-        :type entity: orm.Entity
-        :param model: The Pydantic model of the entity to update.
-        :type model: EntityModelType
-        """
-        raise NotImplementedError

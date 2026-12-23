@@ -7,8 +7,11 @@ import yaml
 from aiida import orm
 from fastapi.testclient import TestClient
 
-from aiida_restapi.services import computer as computer_test
 from aiida_restapi.services import diagnostics
+from aiida_restapi.services.computer import ComputerService
+from aiida_restapi.services.user import UserService
+
+computer_test = ComputerService()
 
 
 def test_computer_test_runs_local_checks_and_cleans_up(client: TestClient, tmp_path):
@@ -863,9 +866,8 @@ def test_delete_rejects_node_added_after_check(client: TestClient, operation_com
     original_delete = collection_type.delete
 
     def add_node_then_delete(collection, pk):
-        from aiida_restapi.services.user import load_default_user
-
-        orm.CalcJobNode(computer=orm.load_computer(pk), user=load_default_user()).store()
+        user = UserService().load_default_user()
+        orm.CalcJobNode(computer=orm.load_computer(pk), user=user).store()
         original_delete(collection, pk)
 
     monkeypatch.setattr(collection_type, 'delete', add_node_then_delete)

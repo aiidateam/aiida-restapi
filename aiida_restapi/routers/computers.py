@@ -26,15 +26,14 @@ from aiida_restapi.jsonapi.models.aiida import (
 )
 from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument, JsonApiResourceDocument
 from aiida_restapi.models.computer import DuplicateComputerFields, MutableComputerFields
-from aiida_restapi.services import computer as computer_service
 from aiida_restapi.services import diagnostics
-from aiida_restapi.services.entity import EntityService
+from aiida_restapi.services.computer import ComputerService
 
 metadata_router = APIRouter(prefix='/computers')
 read_router = APIRouter(prefix='/computers')
 write_router = APIRouter(prefix='/computers')
 
-service = EntityService[orm.Computer, orm.Computer.ReadModel](orm.Computer)
+service = ComputerService()
 
 
 def handle_request_validation_errors(request: Request, exception: RequestValidationError) -> JsonApiResponse | None:
@@ -197,7 +196,7 @@ async def get_computer_configuration(identifier: EntityIdentifier) -> dict[str, 
         'data': {
             'type': 'computer-configuration',
             'id': computer.uuid,
-            'attributes': computer_service.configuration_status(computer),
+            'attributes': service.configuration_status(computer),
         }
     }
 
@@ -215,7 +214,7 @@ async def get_computer_configuration(identifier: EntityIdentifier) -> dict[str, 
 def export_computer_setup(identifier: EntityIdentifier) -> Response:
     """Download the CLI-compatible computer setup without authentication configuration."""
     computer = service.load_one(identifier)
-    content = yaml.safe_dump(computer_service.export_setup(computer), sort_keys=False)
+    content = yaml.safe_dump(service.export_setup(computer), sort_keys=False)
     return Response(
         content,
         media_type='application/yaml',
@@ -238,7 +237,7 @@ def export_computer_setup(identifier: EntityIdentifier) -> Response:
 async def test_computer(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
     """Run connection, shell, scheduler, username, and temporary-file transfer checks."""
     computer = service.load_one(identifier)
-    computer_service.validate_computer_for_testing(computer)
+    service.validate_computer_for_testing(computer)
     attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, computer.uuid, 'computer')
     return {'data': {'type': 'computer-test', 'id': computer.uuid, 'attributes': attributes}}
 
@@ -252,7 +251,7 @@ async def test_computer(request: Request, identifier: EntityIdentifier) -> dict[
 @with_dbenv()
 def enable_computer(identifier: EntityIdentifier, user: t.Annotated[int | None, Query(ge=1)] = None) -> Response:
     """Enable an existing computer configuration for a user, defaulting to the profile user."""
-    computer_service.set_enabled(service.load_one(identifier), True, user)
+    service.set_enabled(service.load_one(identifier), True, user)
     return Response(status_code=204)
 
 
@@ -265,7 +264,7 @@ def enable_computer(identifier: EntityIdentifier, user: t.Annotated[int | None, 
 @with_dbenv()
 def disable_computer(identifier: EntityIdentifier, user: t.Annotated[int | None, Query(ge=1)] = None) -> Response:
     """Disable an existing computer configuration for a user, defaulting to the profile user."""
-    computer_service.set_enabled(service.load_one(identifier), False, user)
+    service.set_enabled(service.load_one(identifier), False, user)
     return Response(status_code=204)
 
 
@@ -287,7 +286,7 @@ def duplicate_computer(
     fields: DuplicateComputerFields,
 ) -> dict[str, t.Any]:
     """Duplicate a computer's setup with optional overrides, without copying authentication."""
-    result = computer_service.duplicate(service.load_one(identifier), fields)
+    result = service.duplicate(service.load_one(identifier), fields)
     return JsonApi.resource(
         request,
         result,
@@ -342,7 +341,7 @@ def update_computer(
     fields: MutableComputerFields,
 ) -> dict[str, t.Any]:
     """Update a computer's label and/or description."""
-    result = computer_service.update(service.load_one(identifier), fields)
+    result = service.update(service.load_one(identifier), fields)
     return JsonApi.resource(
         request,
         result,
@@ -372,7 +371,7 @@ async def configure_computer(
     if document.data.id != computer.uuid:
         raise InvalidRequestError('Configuration resource ID must match the Computer UUID.')
     expected_configured = document.data.meta.expected_configured if document.data.meta is not None else None
-    attributes = computer_service.configure(computer, document.data.attributes, expected_configured)
+    attributes = service.configure(computer, document.data.attributes, expected_configured)
     return {
         'data': {
             'type': 'computer-configuration',
@@ -394,5 +393,5 @@ async def configure_computer(
 @with_dbenv()
 def delete_computer(identifier: EntityIdentifier) -> Response:
     """Delete a computer only when no nodes are associated with it."""
-    computer_service.delete(service.load_one(identifier))
+    service.delete(service.load_one(identifier))
     return Response(status_code=204)

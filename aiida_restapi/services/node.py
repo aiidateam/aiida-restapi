@@ -280,10 +280,21 @@ class NodeService(EntityService[NodeType, NodeModelType]):
         node.store()
         return node.serialize(minimal=True)
 
-    def _apply_update(self, entity: orm.Node, model: orm.Node.MutableNodeFields) -> None:
-        entity.label = model.label or entity.label
-        entity.description = model.description or entity.description
-        entity.base.extras.set_many(model.extras)
+    def update(self, identifier: EntityIdentifier, model: orm.Node.MutableNodeFields) -> dict[str, t.Any]:
+        """Update an existing AiiDA node.
+
+        :param identifier: The identifier of the node to update.
+        :type identifier: EntityIdentifier
+        :param model: The mutable node fields.
+        :type model: orm.Node.MutableNodeFields
+        :return: The serialized updated node.
+        :rtype: dict[str, t.Any]
+        """
+        node = self.entity_class.collection.get(**self._lookup_kwargs(identifier))
+        node.label = model.label or node.label
+        node.description = model.description or node.description
+        node.base.extras.set_many(model.extras)
+        return node.serialize(minimal=True)
 
     def _validate_full_type(self, full_type: str) -> None:
         """Validate that the `full_type` is a valid full type unique node identifier.
