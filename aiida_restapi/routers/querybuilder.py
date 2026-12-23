@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing as t
+from datetime import datetime
 
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
@@ -16,6 +17,38 @@ from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
 from aiida_restapi.models.querybuilder import QueryBuilderDict
 
 read_router = APIRouter(prefix='/querybuilder')
+
+_DATETIME_FILTER_FIELDS = {'ctime', 'mtime', 'time'}
+
+
+def _parse_datetime_filter_value(value: t.Any) -> t.Any:
+    """Convert ISO-8601 datetime strings in a QueryBuilder filter expression."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError as exception:
+            raise ValueError(f'Invalid ISO-8601 datetime filter value: {value!r}.') from exception
+    if isinstance(value, list):
+        return [_parse_datetime_filter_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _parse_datetime_filter_value(item) for key, item in value.items()}
+    return value
+
+
+def normalize_datetime_filters(filters: dict[str, dict[str, t.Any]] | None) -> dict[str, dict[str, t.Any]] | None:
+    """Convert JSON datetime operands for AiiDA's datetime QueryBuilder fields."""
+    if filters is None:
+        return None
+
+    normalized: dict[str, dict[str, t.Any]] = {}
+    for tag, tag_filters in filters.items():
+        normalized[tag] = {}
+        for field, expression in tag_filters.items():
+            field_name = field.rsplit('.', 1)[-1]
+            normalized[tag][field] = (
+                _parse_datetime_filter_value(expression) if field_name in _DATETIME_FILTER_FIELDS else expression
+            )
+    return normalized
 
 
 @read_router.post(
@@ -46,6 +79,7 @@ async def query_builder(
     offset = query_dict.get('offset', 0) or 0
 
     try:
+        query_dict['filters'] = normalize_datetime_filters(query_dict.get('filters'))
         qb = orm.QueryBuilder.from_dict(query_dict)
         total = qb.count()
         qb.limit(limit)
