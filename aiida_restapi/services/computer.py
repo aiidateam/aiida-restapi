@@ -12,9 +12,11 @@ from aiida.common.exceptions import NotExistent
 from aiida.transports import Transport
 
 from aiida_restapi.common.exceptions import ConfigurationConflict, InvalidRequestError
-from aiida_restapi.services.user import load_default_user
+from aiida_restapi.services.user import UserService
 
 Check = dict[str, str]
+
+_user_service = UserService()
 
 
 def configuration_status(computer: orm.Computer) -> dict[str, bool]:
@@ -24,7 +26,7 @@ def configuration_status(computer: orm.Computer) -> dict[str, bool]:
     :return: Configuration presence and, if configured, its enabled status.
     :raises NotExistent: If there is no default user.
     """
-    user = load_default_user()
+    user = _user_service.load_default_user()
     try:
         authinfo = computer.get_authinfo(user)
     except NotExistent:
@@ -55,7 +57,7 @@ def configure(
     if not params.keys() <= set(computer.get_transport_class().get_valid_auth_params()):
         raise InvalidRequestError('Configuration includes options unsupported by this transport.')
 
-    user = load_default_user()
+    user = _user_service.load_default_user()
     try:
         existing = computer.get_authinfo(user).get_auth_params()
         configured = True
@@ -128,7 +130,7 @@ def validate_computer_for_testing(computer: orm.Computer) -> tuple[orm.AuthInfo,
     """
     if computer.transport_type not in {'core.local', 'core.ssh'}:
         raise InvalidRequestError('Only core.local and core.ssh Computers can be tested.')
-    authinfo = computer.get_authinfo(load_default_user())
+    authinfo = computer.get_authinfo(_user_service.load_default_user())
     if not authinfo.enabled:
         raise InvalidRequestError('The Computer is disabled for the default user.')
     options = authinfo.get_auth_params()
