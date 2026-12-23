@@ -149,7 +149,7 @@ async def get_nodes_statistics(user: int | None = None) -> dict[str, t.Any]:
     return backend.query().get_creation_statistics(user_pk=user)
 
 
-@metadata_router.get('/node-download-formats')
+@metadata_router.get('/nodes/download-formats')
 async def get_nodes_download_formats() -> dict[str, t.Any]:
     """Get download formats for AiiDA nodes."""
     return service.get_download_formats()
@@ -187,7 +187,7 @@ async def get_nodes(
 
 
 @metadata_router.get(
-    '/node-types',
+    '/nodes/types',
     response_model=list[NodeType],
 )
 async def get_node_types(request: Request) -> list:
@@ -519,7 +519,7 @@ def download_node(
 ) -> FileResponse:
     """Download an AiiDA node by UUID or PK.
 
-    Data export formats are listed by /node-download-formats. All nodes support
+    Data export formats are listed by /nodes/download-formats. All nodes support
     ``archive``. Archive traversal options can be supplied as a JSON object via
     ``options``. Raw process ZIPs are available at /processes/{identifier}/dump.
     Downloads do not modify AiiDA nodes and work in read-only mode.
@@ -529,7 +529,7 @@ def download_node(
         raise restapi_exceptions.InvalidRequestError(
             'Please specify the download format. '
             'The available download formats can be '
-            'queried using the /node-download-formats endpoint.'
+            'queried using the /nodes/download-formats endpoint.'
         )
 
     options_dict: dict[str, t.Any] = {}

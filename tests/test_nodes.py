@@ -103,7 +103,7 @@ def test_get_nodes_statistics(client: TestClient):
 
 def test_get_download_formats(client: TestClient):
     """Test get download formats for nodes."""
-    response = client.get('/v0/node-download-formats')
+    response = client.get('/v0/nodes/download-formats')
     assert response.status_code == 200
     reference = {
         'data.core.array.ArrayData.|': ['json'],
@@ -294,7 +294,7 @@ def test_get_node_types(client: TestClient):
 
     from aiida_restapi.models.node import NodeType
 
-    response = client.get('/v0/node-types')
+    response = client.get('/v0/nodes/types')
     assert response.status_code == 200
     result = response.json()
     entry_points = get_entry_points('aiida.data') + get_entry_points('aiida.node')

@@ -44,9 +44,9 @@ read-only and reports registration, not whether a plugin can be loaded or run.
 ## Environment metadata
 
 The read-only endpoints `/v0/schemas/{entity}` and `/v0/projections/{entity}`
-describe `users`, `computers`, `groups`, and `nodes`. `/v0/node-types` lists
+describe `users`, `computers`, `groups`, and `nodes`. `/v0/nodes/types` lists
 registered node types with links to their global schema and projections;
-`/v0/node-download-formats` lists available data export formats. These routes
+`/v0/nodes/download-formats` lists available data export formats. These routes
 describe the server environment and do not require a profile UUID. Profile
 data routes still require the UUID of the profile loaded at startup.
 
@@ -153,7 +153,7 @@ confirmation before using it.
 `GET /v0/profiles/{profile_uuid}/nodes/{identifier}/download?format=...` returns an attachment and
 remains available in read-only mode. Supported formats are:
 
-- Data exports listed by `/v0/node-download-formats` (for example `json`).
+- Data exports listed by `/v0/nodes/download-formats` (for example `json`).
 - `archive`: an AiiDA `.aiida` archive of the node and its provenance.
   The optional `options` query parameter is a JSON object forwarded to
   `create_archive`; `entities` and `filename` are reserved by the server.

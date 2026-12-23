@@ -73,7 +73,7 @@ class NodeService(EntityService[NodeType, NodeModelType]):
 
         raise InvalidRequestError(
             f'The format {format} is not supported. '
-            'The available Data formats can be queried using the /node-download-formats endpoint; '
+            'The available Data formats can be queried using the /nodes/download-formats endpoint; '
             'all nodes support archive downloads.'
         )
 
