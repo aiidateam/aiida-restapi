@@ -24,11 +24,10 @@ from aiida_restapi.jsonapi.models.aiida import (
 )
 from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.query import CollectionQueryParams, collection_query_params
-from aiida_restapi.services.process import ProcessService
+from aiida_restapi.services import process as service
 
 read_router = APIRouter(prefix='/processes')
 write_router = APIRouter(prefix='/processes')
-service = ProcessService()
 
 
 def _status_document(request: Request, process: orm.ProcessNode) -> dict[str, t.Any]:
@@ -342,7 +341,7 @@ def play_process(request: Request, identifier: EntityIdentifier) -> dict[str, t.
     """Resume a paused process."""
     return _action_document(
         request,
-        service.control(identifier, 'play'),
+        service.control_process(identifier, 'play'),
     )
 
 
@@ -364,7 +363,7 @@ def pause_process(
     """Pause an active process."""
     return _action_document(
         request,
-        service.control(identifier, 'pause'),
+        service.control_process(identifier, 'pause'),
     )
 
 
@@ -387,5 +386,5 @@ def kill_process(
     """Kill an active process, optionally forcing termination."""
     return _action_document(
         request,
-        service.control(identifier, 'kill', force=force),
+        service.control_process(identifier, 'kill', force=force),
     )
