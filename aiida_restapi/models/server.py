@@ -28,6 +28,15 @@ class ServerInfo(pdt.BaseModel):
         description='Version of the AiiDA installation',
         examples=['2.8.0'],
     )
+    profile_name: str | None = pdt.Field(
+        default=None,
+        description='Name of the AiiDA profile loaded by this API instance',
+        examples=['default'],
+    )
+    read_only: bool = pdt.Field(
+        description='Whether state-changing REST API routes are disabled',
+        examples=[False],
+    )
 
 
 class ServerEndpoint(pdt.BaseModel):

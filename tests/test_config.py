@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 from aiida_restapi.config import (
     API_CONFIG_ENV_VAR,
     DEFAULT_CORS_ALLOW_ORIGIN_REGEX,
+    PROFILE_ENV_VAR,
+    READ_ONLY_ENV_VAR,
+    ROOT_PATH_ENV_VAR,
     ApiConfig,
     load_config,
 )
@@ -58,6 +61,42 @@ def test_load_config_from_env_path(tmp_path, monkeypatch):
     assert config.compression.gzip.enabled is False
     assert config.compression.gzip.minimum_size == 1024
     assert config.compression.gzip.compresslevel == 4
+
+
+def test_launch_config_precedence(tmp_path, monkeypatch):
+    config_path = tmp_path / 'restapi.json'
+    config_path.write_text(
+        json.dumps({'root_path': '/file', 'read_only': True, 'profile': 'file-profile'}),
+        encoding='utf8',
+    )
+    monkeypatch.setenv(API_CONFIG_ENV_VAR, str(config_path))
+    for name in (ROOT_PATH_ENV_VAR, READ_ONLY_ENV_VAR, PROFILE_ENV_VAR):
+        monkeypatch.delenv(name, raising=False)
+
+    config = load_config()
+    assert (config.root_path, config.read_only, config.profile) == ('/file', True, 'file-profile')
+
+    monkeypatch.setenv(ROOT_PATH_ENV_VAR, '/env')
+    monkeypatch.setenv(READ_ONLY_ENV_VAR, '0')
+    monkeypatch.setenv(PROFILE_ENV_VAR, 'env-profile')
+    config = load_config()
+    assert (config.root_path, config.read_only, config.profile) == ('/env', False, 'env-profile')
+
+    config = load_config(root_path='/cli', read_only=True, profile='cli-profile')
+    assert (config.root_path, config.read_only, config.profile) == ('/cli', True, 'cli-profile')
+
+
+def test_invalid_read_only_environment_fails_closed(monkeypatch):
+    monkeypatch.setenv(READ_ONLY_ENV_VAR, 'invalid')
+    with pytest.raises(ValueError, match='AIIDA_RESTAPI_READ_ONLY must be 0 or 1'):
+        load_config()
+    assert load_config(read_only=True).read_only is True
+
+
+@pytest.mark.parametrize('root_path', ['api', '/api/', '/api?query', '/api#fragment'])
+def test_reject_invalid_root_path(root_path):
+    with pytest.raises(ValueError, match='root_path must be'):
+        ApiConfig(root_path=root_path)
 
 
 @pytest.mark.parametrize(

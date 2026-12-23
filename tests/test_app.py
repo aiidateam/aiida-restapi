@@ -1,5 +1,6 @@
 # test main application
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,49 @@ def test_read_only_mode(read_only_app: FastAPI):
     assert response.status_code == 200
     response = client.post('/computers/', json={'name': 'new_computer'})
     assert response.status_code == 405
+
+
+def test_read_only_config_is_fixed_when_app_starts(tmp_path, monkeypatch):
+    config_file = tmp_path / 'config.json'
+    config_file.write_text(json.dumps({'read_only': True}), encoding='utf8')
+    monkeypatch.setenv('AIIDA_RESTAPI_CONFIG', str(config_file))
+    monkeypatch.delenv('AIIDA_RESTAPI_READ_ONLY', raising=False)
+    application = create_app()
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '0')
+
+    with TestClient(application) as client:
+        assert client.get('/v0/server/info').json()['read_only'] is True
+        assert client.post('/v0/computers/', json={'name': 'new'}).status_code == 405
+
+
+def test_app_loads_configured_profile(tmp_path, monkeypatch):
+    config_file = tmp_path / 'config.json'
+    config_file.write_text(json.dumps({'profile': 'selected'}), encoding='utf8')
+    monkeypatch.setenv('AIIDA_RESTAPI_CONFIG', str(config_file))
+    monkeypatch.delenv('AIIDA_RESTAPI_PROFILE', raising=False)
+    loaded_profiles = []
+    monkeypatch.setattr('aiida.load_profile', loaded_profiles.append)
+
+    create_app()
+
+    assert loaded_profiles == ['selected']
+
+
+def test_root_path_in_server_and_jsonapi_links(monkeypatch):
+    monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
+    application = create_app()
+
+    with TestClient(application, root_path='/proxy') as client:
+        response = client.get('/proxy/v0', follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers['location'] == '/proxy/v0/server/endpoints/table'
+        assert client.get(response.headers['location']).status_code == 200
+        response = client.get('/proxy/v0/server/endpoints')
+        assert response.status_code == 200
+        assert any(item['path'] == '/proxy/v0/users' for item in response.json()['endpoints'])
+        response = client.get('/proxy/v0/users/default')
+        assert response.status_code == 200
+        assert response.json()['data']['links']['self'].startswith('/proxy/v0/users/')
 
 
 def test_route_redirects(app: FastAPI):
