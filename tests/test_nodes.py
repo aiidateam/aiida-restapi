@@ -392,6 +392,7 @@ def test_get_node(client: TestClient, default_nodes: list[str | None]):
         'collection',
         'user',
         'groups',
+        'comments',
         'attributes',
         'extras',
         'incoming',

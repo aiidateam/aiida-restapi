@@ -209,6 +209,7 @@ class EntityHook(ResourceHook):
         'computers': 'computer',
         'nodes': 'node',
         'groups': 'group',
+        'comments': 'comment',
     }
 
     INCLUDED_TYPE_MAP: dict[str, tuple[str, type[orm.Entity]]] = {
@@ -216,6 +217,7 @@ class EntityHook(ResourceHook):
         'computer': ('computers', orm.Computer),
         'node': ('nodes', orm.Node),
         'group': ('groups', orm.Group),
+        'comment': ('comments', orm.Comment),
     }
 
 
@@ -338,6 +340,11 @@ class NodeHook(EntityHook):
             }
 
         extra |= {
+            'comments': {
+                'links': {
+                    'related': f'{api_path}/{resource_type}/{url_id}/comments',
+                }
+            },
             'groups': {
                 'links': {
                     'related': f'{api_path}/{resource_type}/{url_id}/groups',
@@ -379,6 +386,56 @@ class NodeHook(EntityHook):
             )
             | extra
         )
+
+
+class CommentHook(EntityHook):
+    """A hook for comment-specific JSON:API relationships."""
+
+    FOREIGN_FIELDS: list[str] = ['node', 'user']
+
+    @classmethod
+    def relationships(
+        cls,
+        request: Request,
+        *,
+        foreign_fields: dict[str, t.Any],
+        resource_type: str,
+        url_id: str,
+    ) -> dict[str, dict[str, t.Any]]:
+        api_path = profile_api_path(request)
+        return super().relationships(
+            request, foreign_fields=foreign_fields, resource_type=resource_type, url_id=url_id
+        ) | {
+            'node': {
+                'links': {'related': f'{api_path}/comments/{url_id}/node'},
+                'data': {'id': orm.Node.collection.get(pk=foreign_fields['node']).uuid, 'type': 'nodes'},
+            },
+            'user': {
+                'links': {'related': f'{api_path}/users/{foreign_fields["user"]}'},
+                'data': {'id': str(foreign_fields['user']), 'type': 'users'},
+            },
+        }
+
+    @classmethod
+    def include(
+        cls,
+        *,
+        foreign_fields: dict[str, t.Any],
+        include: list[str],
+        cache: IncludedItemParamsCache | None = None,
+    ) -> list[IncludedItemParams]:
+        included: list[IncludedItemParams] = []
+        for field in include:
+            if field == 'node':
+                node = orm.Node.collection.get(pk=foreign_fields[field])
+                item = NodeHook._build_included_item(node.uuid, 'nodes', orm.Node, cache=cache)
+            elif field == 'user':
+                item = ResourceHook._build_included_item(foreign_fields[field], 'users', orm.User, cache=cache)
+            else:
+                raise NotExistent(f"Include field '{field}' not recognized; valid fields: {cls.FOREIGN_FIELDS}")
+            if item:
+                included.append(item)
+        return included
 
 
 class LinkHook(BaseHook):

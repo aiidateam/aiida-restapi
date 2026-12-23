@@ -45,6 +45,11 @@ GroupResource = Resource[GroupAttributes]  # type: ignore
 GroupResourceDocument = JsonApiResourceDocument[GroupResource]
 GroupCollectionDocument = JsonApiCollectionDocument[GroupResource]
 
+CommentAttributes = attributes_of(orm.Comment)
+CommentResource = Resource[CommentAttributes]  # type: ignore
+CommentResourceDocument = JsonApiResourceDocument[CommentResource]
+CommentCollectionDocument = JsonApiCollectionDocument[CommentResource]
+
 NodeAttributes = attributes_of(orm.Node)
 NodeResource = Resource[NodeAttributes]  # type: ignore
 NodeResourceDocument = JsonApiResourceDocument[NodeResource]
