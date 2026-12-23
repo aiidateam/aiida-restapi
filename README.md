@@ -40,9 +40,34 @@ aiida_restapi start [OPTIONS]
 - `--read-only` Start the API in read-only mode (default: False)
 - `--watch` Watch for changes and reload (default: False)
 
-## CORS policy
+## CORS and compression configuration
 
-By default, the API allows requests from localhost. You can configure the CORS policy by modifying `CORS_ALLOW_ORIGIN_REGEX` and/or `CORS_ORIGIN_URLS` in `aiida_restapi/config.py`. For more details, see [FastAPI CORS documentation](https://fastapi.tiangolo.com/tutorial/cors/#configure-cors).
+By default, the API allows requests from localhost. You can configure CORS and
+HTTP response compression in a JSON file and set `AIIDA_RESTAPI_CONFIG` to its
+path. For example:
+
+```json
+{
+  "cors": {
+    "allow_origins": ["https://app.example.org"],
+    "allow_origin_regex": "https?://localhost(:\\d+)?"
+  },
+  "compression": {
+    "gzip": {
+      "enabled": true,
+      "minimum_size": 500,
+      "compresslevel": 6
+    }
+  }
+}
+```
+
+Gzip compression is enabled by default for responses of at least 500 bytes when
+the client advertises `Accept-Encoding: gzip`. It also applies to streamed file
+responses, skips responses already encoded and Server-Sent Events, and adds
+`Vary: Accept-Encoding`. Set `compression.gzip.enabled` to `false` to disable
+it. For more details on CORS, see the
+[FastAPI CORS documentation](https://fastapi.tiangolo.com/tutorial/cors/#configure-cors).
 
 ## Router plugins
 
