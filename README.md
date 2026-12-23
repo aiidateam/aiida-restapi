@@ -54,6 +54,46 @@ registered node types with links to their global schema and projections;
 describe the server environment and do not require a profile UUID. Profile
 data routes still require the UUID of the profile loaded at startup.
 
+## Group management
+
+Paths below are relative to `/v0/profiles/{profile_uuid}/groups`. Group
+identifiers may be UUIDs or numeric PKs; node and destination identifiers in
+request bodies are UUID strings or positive numeric PKs. Protect writes with
+deployment authorization; the API does not provide authorization itself.
+
+- `POST /{identifier}/nodes/add` accepts `{"nodes": [1, "NODE_UUID"]}`.
+  The JSON:API response contains the group and `meta.added` and
+  `meta.already_present`, each a list of node UUIDs.
+- `POST /{identifier}/nodes/remove` accepts `{"nodes": [...]}` or
+  `{"all_nodes": true}`. Its `meta.removed` and `meta.absent` lists report
+  selected node UUIDs. Explicit selections with no members return 422.
+- `POST /{identifier}/nodes/move` accepts `{"target": "GROUP_UUID",
+  "nodes": [...]}` or `{"target": "GROUP_UUID", "all_nodes": true}`.
+  The source group is returned with `meta.moved`, `meta.absent`, and
+  `meta.already_present`: the latter identifies moved nodes already in the
+  target. As with the CLI, nodes absent from the source are not moved; an
+  explicit selection with no source members returns 422. Source and target
+  must differ. Removal and addition occur in one storage transaction.
+- `POST /{identifier}/copy` accepts `{"label": "destination"}` and returns
+  the destination group. Like the CLI, it creates the destination if needed
+  or adds members to an existing group; it does not copy description or
+  extras. An ambiguous destination label returns 409.
+- `PATCH /{identifier}` accepts `label`, `description`, and `extras`.
+  Omitted fields are unchanged; an empty description clears it. Extras are
+  merged by key, including null values. Invalid fields and blank labels are
+  rejected; a label conflict returns 409.
+- `DELETE /{identifier}` removes the group and its memberships, not its
+  nodes, and returns 204.
+
+Membership requests fail with 404 if any explicitly identified node or group
+does not exist. Operations that modify membership are unavailable in read-only
+mode. As in the CLI, callers should coordinate concurrent changes to the same
+groups; the returned membership details reflect the operation's own selection.
+Failed writes can leave a SQLite storage lock due to the known
+[request transaction cleanup issue](docs/issues.md#request-transaction-cleanup).
+Group dumps are deferred pending the
+[AiiDA dump path containment fix](docs/issues.md#dump-paths-can-escape-the-output-directory).
+
 ## Computer management
 
 All paths below are relative to `/v0/profiles/{profile_uuid}/computers`.
