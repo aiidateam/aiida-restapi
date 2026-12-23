@@ -55,6 +55,9 @@ def test_get_server_endpoints(client: TestClient):
         assert 'group' in endpoint
         assert 'methods' in endpoint
         assert 'description' in endpoint
+    ordered_groups = [endpoint['group'] for endpoint in data['endpoints']]
+    assert None in ordered_groups
+    assert ordered_groups == sorted(ordered_groups, key=lambda group: (group is None, group or ''))
     groups = {endpoint['path']: endpoint['group'] for endpoint in data['endpoints']}
     assert groups['/v0/profiles'] == 'profiles'
     assert groups['/v0/profiles/{profile_uuid}/nodes'] == 'nodes'
@@ -78,6 +81,11 @@ def test_get_server_endpoints_table(client: TestClient):
 
     tbody = bs.find('tbody')
     assert tbody is not None
+
+    listed_endpoints = client.get('/server/endpoints').json()['endpoints']
+    assert [(row.find_all('td')[0].get_text(), row.find_all('td')[1].get_text()) for row in tbody.find_all('tr')] == [
+        (endpoint['path'], endpoint['group'] or '-') for endpoint in listed_endpoints
+    ]
 
     for row in tbody.find_all('tr'):
         cols = row.find_all('td')

@@ -140,7 +140,7 @@ async def get_server_endpoints_table(request: Request) -> HTMLResponse:
 
 
 def _get_endpoints(request: Request) -> list[dict]:
-    """Build the endpoint list from FastAPI's public OpenAPI representation.
+    """Build the endpoint list, grouped alphabetically with ungrouped routes last.
 
     For all endpoints, allow hyperlinks only for non-parameterized GET endpoints, for example
     >>> GET /docs  # allowed
@@ -204,7 +204,7 @@ def _get_endpoints(request: Request) -> list[dict]:
                 }
             )
 
-    return endpoints
+    return sorted(endpoints, key=lambda endpoint: (endpoint['group'] is None, endpoint['group'] or ''))
 
 
 def _get_route_group(path: str) -> str | None:

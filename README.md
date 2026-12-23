@@ -26,6 +26,8 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   absolute executable path without executing the program
 - `/entry-points/calculations` (GET) lists registered calculation plugin
   names, without loading the plugins
+- `/server/endpoints` and `/server/endpoints/table` list routes alphabetically
+  by group, with ungrouped routes last
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
