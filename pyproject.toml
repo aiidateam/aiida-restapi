@@ -20,6 +20,7 @@ dependencies = [
   'fastapi~=0.162.2',
   'uvicorn[standard]>=0.32.1',
   'python-dateutil~=2.0',
+  'pyyaml~=6.0',
   'psutil~=7.0',
   'python-multipart~=0.0.31',
 ]

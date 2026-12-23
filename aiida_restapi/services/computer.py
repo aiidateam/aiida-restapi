@@ -8,15 +8,127 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from aiida import orm
-from aiida.common.exceptions import NotExistent
+from aiida.common.exceptions import IntegrityError, NotExistent
+from aiida.manage import get_manager
+from aiida.orm.utils.builders.computer import ComputerBuilder
 from aiida.transports import Transport
 
-from aiida_restapi.common.exceptions import ConfigurationConflict, InvalidRequestError
+from aiida_restapi.common.exceptions import (
+    ComputerConflict,
+    ConfigurationConflict,
+    InvalidRequestError,
+)
+from aiida_restapi.models.computer import (
+    DuplicateComputerFields,
+    MutableComputerFields,
+)
 from aiida_restapi.services.user import UserService
 
 Check = dict[str, str]
 
 _user_service = UserService()
+
+
+def export_setup(computer: orm.Computer) -> dict[str, str | int | bool | None]:
+    """Return the computer setup in the format accepted by the AiiDA CLI.
+
+    Authentication configuration is intentionally excluded.
+
+    :param computer: The stored computer to export.
+    :return: Setup fields without per-user authentication configuration.
+    """
+    return {
+        'label': computer.label,
+        'hostname': computer.hostname,
+        'description': computer.description,
+        'transport': computer.transport_type,
+        'scheduler': computer.scheduler_type,
+        'shebang': computer.get_shebang(),
+        'work_dir': computer.get_workdir(),
+        'mpirun_command': ' '.join(computer.get_mpirun_command()),
+        'mpiprocs_per_machine': computer.get_default_mpiprocs_per_machine(),
+        'default_memory_per_machine': computer.get_default_memory_per_machine(),
+        'use_double_quotes': computer.get_use_double_quotes(),
+        'prepend_text': computer.get_prepend_text(),
+        'append_text': computer.get_append_text(),
+    }
+
+
+def set_enabled(computer: orm.Computer, enabled: bool, user_id: int | None = None) -> None:
+    """Enable or disable an existing configuration for the selected user.
+
+    :param computer: The stored computer to modify.
+    :param enabled: Whether the configuration should be enabled.
+    :param user_id: User PK, or None for the profile's default user.
+    :raises NotExistent: If the user or their computer configuration does not exist.
+    """
+    user = _user_service.load_default_user() if user_id is None else orm.User.collection.get(pk=user_id)
+    authinfo = computer.get_authinfo(user)
+    authinfo.enabled = enabled
+
+
+def duplicate(computer: orm.Computer, fields: DuplicateComputerFields) -> dict[str, t.Any]:
+    """Create an unconfigured computer using the CLI's setup and overrides.
+
+    :param computer: The stored computer to duplicate.
+    :param fields: New label and optional setup overrides.
+    :return: The serialized duplicate.
+    :raises ComputerConflict: If the requested label is already in use.
+    :raises InvalidRequestError: If AiiDA rejects an override.
+    """
+    try:
+        builder = ComputerBuilder.from_computer(computer)
+        for key, value in fields.items():
+            setattr(builder, key, value)
+        duplicate_computer = builder.new().store()
+    except ComputerBuilder.ComputerValidationError as exception:
+        raise InvalidRequestError(str(exception)) from exception
+    except IntegrityError as exception:
+        raise ComputerConflict('A computer with this label already exists.') from exception
+    return duplicate_computer.serialize(minimal=True)
+
+
+def update(computer: orm.Computer, fields: MutableComputerFields) -> dict[str, t.Any]:
+    """Update the requested mutable fields atomically.
+
+    :param computer: The stored computer to modify.
+    :param fields: Mutable fields to update.
+    :return: The serialized computer.
+    :raises ComputerConflict: If the requested label is already in use.
+    :raises InvalidRequestError: If the requested label is blank.
+    """
+    if 'label' in fields and not fields['label'].strip():
+        raise InvalidRequestError('Computer label cannot be blank.')
+    try:
+        with get_manager().get_profile_storage().transaction():
+            if 'label' in fields:
+                computer.label = fields['label']
+            if 'description' in fields:
+                computer.description = fields['description']
+    except IntegrityError as exception:
+        raise ComputerConflict('A computer with this label already exists.') from exception
+    return computer.serialize(minimal=True)
+
+
+def delete(computer: orm.Computer) -> None:
+    """Delete a computer only when it has no associated nodes.
+
+    :param computer: The stored computer to delete.
+    :raises ComputerConflict: If nodes are associated with the computer.
+    :raises InvalidRequestError: If the computer is not stored.
+    """
+    computer_pk = computer.pk
+    if computer_pk is None:
+        raise InvalidRequestError('Cannot delete an unstored computer.')
+    nodes = (
+        orm.QueryBuilder()
+        .append(orm.Computer, filters={'id': computer_pk}, tag='computer')
+        .append(orm.Node, with_computer='computer', project='id')
+        .first()
+    )
+    if nodes:
+        raise ComputerConflict('Cannot delete a computer with associated nodes.')
+    orm.Computer.collection.delete(computer_pk)
 
 
 def configuration_status(computer: orm.Computer) -> dict[str, bool]:

@@ -22,6 +22,8 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   the profile's default user using the contract described below
 - `/computers/{identifier}/test` (POST) runs bounded Computer diagnostics with
   individual check results and explicit temporary-file cleanup status
+- Computer setup export, per-user enable/disable, duplication, mutable-field
+  updates, and non-cascading deletion as described below
 - `/codes/{identifier}/test` (POST) checks an InstalledCode's
   absolute executable path without executing the program
 - `/entry-points/calculations` (GET) lists registered calculation plugin
@@ -52,6 +54,37 @@ registered node types with links to their global schema and projections;
 describe the server environment and do not require a profile UUID. Profile
 data routes still require the UUID of the profile loaded at startup.
 
+## Computer management
+
+All paths below are relative to `/v0/profiles/{profile_uuid}/computers`.
+Computer identifiers may be UUIDs or numeric PKs. Protect write operations with
+deployment authorization; the API does not provide authorization itself.
+
+- `GET /{identifier}/export/setup` downloads a CLI-compatible YAML setup.
+  It does not export authentication configuration. Setup includes user-supplied
+  prepend and append scripts, which should not contain secrets.
+- `POST /{identifier}/enable` and `POST /{identifier}/disable` enable or
+  disable an existing configuration. The optional `user` query parameter is a
+  user PK; without it the profile's default user is used. Missing users or
+  configurations return 404. Repeating an operation is safe and returns 204.
+- `POST /{identifier}/duplicate` accepts a JSON object with a required new
+  `label` and optional CLI-style setup overrides: `hostname`, `description`,
+  `transport`, `scheduler`, `shebang`, `work_dir`, `mpirun_command`,
+  `mpiprocs_per_machine`, `default_memory_per_machine`, `prepend_text`, and
+  `append_text`. The duplicate is not configured for any user. A conflicting
+  label returns 409.
+- `PATCH /{identifier}` accepts a JSON object containing `label` and/or
+  `description`. Omitted fields are unchanged; an empty description clears it.
+  Blank labels, nulls and other fields are rejected. A conflicting label
+  returns 409.
+- `DELETE /{identifier}` removes only a computer without associated nodes and
+  its user configurations, returning 204. A computer with associated nodes
+  returns 409; no provenance is deleted. If a node is associated concurrently
+  after the check, AiiDA's storage can instead reject deletion with 422.
+  Cascading deletion is deferred.
+
+Setup export is available in read-only mode; the management writes are not.
+
 ## Computer configuration
 
 `PATCH /v0/profiles/{profile_uuid}/computers/{identifier}/configuration`
@@ -64,7 +97,7 @@ numeric Computer ID:
   "data": {
     "type": "computer-configuration",
     "id": "COMPUTER_UUID",
-    "attributes": {"use_login_shell": true, "safe_interval": 1.0}
+    "attributes": { "use_login_shell": true, "safe_interval": 1.0 }
   }
 }
 ```
@@ -230,9 +263,15 @@ GET /v0/server/info
 
 ```json
 {
-  "jsonapi": {"version": "1.1"},
-  "links": {"self": "http://127.0.0.1:8000/v0/profiles"},
-  "data": [{"type": "profiles", "id": "76c1060c641d4c919057b1ae2f140c5b", "attributes": {"name": "production"}}]
+  "jsonapi": { "version": "1.1" },
+  "links": { "self": "http://127.0.0.1:8000/v0/profiles" },
+  "data": [
+    {
+      "type": "profiles",
+      "id": "76c1060c641d4c919057b1ae2f140c5b",
+      "attributes": { "name": "production" }
+    }
+  ]
 }
 ```
 
