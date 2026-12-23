@@ -127,12 +127,7 @@ See the [developer guide](http://aiida-restapi.readthedocs.io/en/latest/develope
 
 GraphQL is temporarily disabled. Its source, tests, and guide remain in the
 repository but are excluded from routine checks and published documentation.
-To install its optional dependencies and run its tests explicitly:
-
-```shell
-pip install -e '.[testing,graphql]'
-pytest -o addopts= tests/test_graphql
-```
+Its dependencies are not included.
 
 ## License
 
