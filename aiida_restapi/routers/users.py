@@ -13,14 +13,13 @@ from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.aiida import UserCollectionDocument, UserResourceDocument
-from aiida_restapi.services.entity import EntityService
-from aiida_restapi.services.user import load_default_user
+from aiida_restapi.services.user import UserService
 
 metadata_router = APIRouter(prefix='/users')
 read_router = APIRouter(prefix='/users')
 write_router = APIRouter(prefix='/users')
 
-service = EntityService[orm.User, orm.User.ReadModel](orm.User)
+service = UserService()
 
 
 @metadata_router.get(
@@ -93,7 +92,7 @@ async def get_users(
 @with_dbenv()
 async def get_default_user(request: Request) -> dict[str, t.Any]:
     """Get the default User for the active AiiDA profile."""
-    user = load_default_user()
+    user = service.load_default_user()
     available_computers = (
         orm.QueryBuilder()
         .append(
