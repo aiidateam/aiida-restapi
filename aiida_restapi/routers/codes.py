@@ -11,12 +11,14 @@ from aiida_restapi.common.responses import JsonApiResponse
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.aiida import InstalledCodeTestDocument
-from aiida_restapi.services import computer as computer_service
 from aiida_restapi.services import diagnostics
+from aiida_restapi.services.computer import ComputerService
 from aiida_restapi.services.node import NodeService
 
 write_router = APIRouter(prefix='/codes')
+
 service = NodeService[orm.Node, orm.Node.ReadModel](orm.Node)
+computer_service = ComputerService()
 
 
 @write_router.post(

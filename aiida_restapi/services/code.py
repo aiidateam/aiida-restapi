@@ -4,7 +4,9 @@ import shlex
 
 from aiida import orm
 
-from aiida_restapi.services.computer import validate_computer_for_testing
+from aiida_restapi.services.computer import ComputerService
+
+_computer_service = ComputerService()
 
 
 def check_installed_code(code: orm.InstalledCode) -> dict[str, str]:
@@ -18,7 +20,7 @@ def check_installed_code(code: orm.InstalledCode) -> dict[str, str]:
     executable = code.filepath_executable
     if not executable.is_absolute():
         return {'status': 'skipped', 'reason': 'relative_path'}
-    _, options = validate_computer_for_testing(code.computer)
+    _, options = _computer_service.validate_computer_for_testing(code.computer)
     try:
         transport = code.computer.get_transport_class()(machine=code.computer.hostname, **options)
         with transport:

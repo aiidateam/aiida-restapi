@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 from aiida import orm
 from fastapi.testclient import TestClient
 
-from aiida_restapi.services import computer as computer_test
 from aiida_restapi.services import diagnostics
+from aiida_restapi.services.computer import ComputerService
+from aiida_restapi.services.user import UserService
+
+computer_test = ComputerService()
 
 
 def test_computer_test_runs_local_checks_and_cleans_up(client: TestClient, tmp_path):
@@ -728,3 +732,160 @@ def test_create_computer_with_job_settings(client: TestClient):
     assert computer.get_prepend_text() == 'module load mpi'
     assert computer.get_append_text() == 'echo finished'
     assert computer.get_use_double_quotes() is True
+
+
+@pytest.fixture
+def operation_computer():
+    """Create a configured computer for management operations."""
+    computer = orm.Computer(
+        label='operation-computer',
+        hostname='localhost',
+        description='Original description',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+        workdir='/tmp/{username}/work',
+    ).store()
+    computer.set_default_mpiprocs_per_machine(4)
+    computer.configure(safe_interval=3.0)
+    return computer
+
+
+def test_export_computer_setup(operation_computer: orm.Computer, read_only_app):
+    """Setup export is CLI-compatible, excludes authentication, and works read-only."""
+    with TestClient(read_only_app) as readonly_client:
+        response = readonly_client.get(f'/computers/{operation_computer.uuid}/export/setup')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('application/yaml')
+    assert 'attachment' in response.headers['content-disposition']
+    setup = yaml.safe_load(response.content)
+    assert setup['label'] == operation_computer.label
+    assert setup['transport'] == 'core.local'
+    assert setup['work_dir'] == '/tmp/{username}/work'
+    assert setup['mpiprocs_per_machine'] == 4
+    assert 'safe_interval' not in response.text
+
+
+def test_enable_disable_for_selected_user(client: TestClient, operation_computer: orm.Computer):
+    """Enabling and disabling affect only the chosen existing configuration."""
+    default_user = orm.User.collection.get_default()
+    other_user = orm.User(email='other-operations@example.org').store()
+    other_authinfo = operation_computer.configure(user=other_user)
+    url = f'/computers/{operation_computer.uuid}'
+
+    response = client.post(f'{url}/disable', params={'user': other_user.pk})
+    assert response.status_code == 204
+    assert not other_authinfo.enabled
+    assert operation_computer.get_authinfo(default_user).enabled
+    assert client.post(f'{url}/disable', params={'user': other_user.pk}).status_code == 204
+    assert client.post(f'{url}/enable', params={'user': other_user.pk}).status_code == 204
+    assert other_authinfo.enabled
+    assert client.post(f'{url}/disable').status_code == 204
+    assert not operation_computer.get_authinfo(default_user).enabled
+    assert other_authinfo.enabled
+
+    unconfigured = orm.User(email='unconfigured@example.org').store()
+    response = client.post(f'{url}/enable', params={'user': unconfigured.pk})
+    assert response.status_code == 404
+    assert response.json()['errors'][0]['status'] == '404'
+    assert other_authinfo.enabled
+
+
+def test_duplicate_computer_setup_without_authentication(client: TestClient, operation_computer: orm.Computer):
+    """A duplicate applies overrides but does not copy user authentication."""
+    response = client.post(
+        f'/computers/{operation_computer.uuid}/duplicate',
+        json={'label': 'duplicate-computer', 'hostname': 'otherhost', 'mpiprocs_per_machine': 8},
+    )
+    assert response.status_code == 200, response.text
+    duplicate = orm.load_computer(response.json()['data']['attributes']['uuid'])
+    assert duplicate.uuid != operation_computer.uuid
+    assert duplicate.hostname == 'otherhost'
+    assert duplicate.description == 'Original description'
+    assert duplicate.get_workdir() == '/tmp/{username}/work'
+    assert duplicate.get_default_mpiprocs_per_machine() == 8
+    assert not duplicate.is_configured
+    assert operation_computer.hostname == 'localhost'
+
+    conflict = client.post(f'/computers/{operation_computer.uuid}/duplicate', json={'label': 'duplicate-computer'})
+    assert conflict.status_code == 409, conflict.text
+    invalid = client.post(
+        f'/computers/{operation_computer.uuid}/duplicate',
+        json={'label': 'x', 'auth_params': {'password': 'sensitive-example'}},
+    )
+    assert invalid.status_code == 422
+    assert 'sensitive-example' not in invalid.text
+
+
+def test_update_computer_partial_and_invalid(client: TestClient, operation_computer: orm.Computer):
+    """Partial updates support empty descriptions and reject invalid or conflicting changes."""
+    url = f'/computers/{operation_computer.uuid}'
+    response = client.patch(url, json={'description': ''})
+    assert response.status_code == 200, response.text
+    assert response.json()['data']['attributes']['description'] == ''
+    assert operation_computer.label == 'operation-computer'
+    assert client.patch(url, json={'label': '  '}).status_code == 422
+    assert client.patch(url, json={'label': 'x' * 256}).status_code == 422
+    assert client.patch(url, json={'hostname': 'unexpected'}).status_code == 422
+    assert client.patch(url, json={'description': None}).status_code == 422
+
+    response = client.patch(url, json={'label': 'renamed', 'description': 'updated'})
+    assert response.status_code == 200, response.text
+    assert operation_computer.label == 'renamed'
+    assert operation_computer.description == 'updated'
+
+    other = orm.Computer(
+        label='existing-computer', hostname='localhost', transport_type='core.local', scheduler_type='core.direct'
+    ).store()
+    response = client.patch(url, json={'label': other.label, 'description': 'must not be saved'})
+    assert response.status_code == 409, response.text
+    assert operation_computer.label == 'renamed'
+    assert operation_computer.description == 'updated'
+
+
+def test_delete_computer_preserves_associated_nodes(client: TestClient, operation_computer: orm.Computer):
+    """A computer with an associated node cannot be deleted or delete provenance."""
+    node = orm.CalcJobNode(computer=operation_computer).store()
+    response = client.delete(f'/computers/{operation_computer.uuid}')
+    assert response.status_code == 409
+    assert orm.load_node(node.uuid).computer.uuid == operation_computer.uuid
+    assert orm.load_computer(operation_computer.uuid).uuid == operation_computer.uuid
+
+
+def test_delete_unreferenced_computer(client: TestClient, operation_computer: orm.Computer):
+    """Deleting an unreferenced computer also removes its configuration."""
+    identifier = operation_computer.uuid
+    response = client.delete(f'/computers/{identifier}')
+    assert response.status_code == 204
+    assert not response.content
+    assert client.get(f'/computers/{identifier}').status_code == 404
+
+
+def test_delete_rejects_node_added_after_check(client: TestClient, operation_computer: orm.Computer, monkeypatch):
+    """The database protects a node associated after the API's preliminary check."""
+    collection_type = type(orm.Computer.collection)
+    original_delete = collection_type.delete
+
+    def add_node_then_delete(collection, pk):
+        user = UserService().load_default_user()
+        orm.CalcJobNode(computer=orm.load_computer(pk), user=user).store()
+        original_delete(collection, pk)
+
+    monkeypatch.setattr(collection_type, 'delete', add_node_then_delete)
+    identifier = operation_computer.uuid
+    response = client.delete(f'/computers/{identifier}')
+    assert response.status_code == 422
+    assert client.get(f'/computers/{identifier}').status_code == 200
+    assert orm.load_computer(identifier).uuid == identifier
+    assert orm.QueryBuilder().append(orm.CalcJobNode, filters={'computer': operation_computer.pk}).count() == 1
+
+
+def test_computer_management_writes_unavailable_read_only(read_only_app, operation_computer: orm.Computer):
+    """Read-only mode does not mount computer management writes."""
+    url = f'/computers/{operation_computer.uuid}'
+    with TestClient(read_only_app) as readonly_client:
+        assert readonly_client.post(f'{url}/enable').status_code in (404, 405)
+        assert readonly_client.post(f'{url}/disable').status_code in (404, 405)
+        assert readonly_client.post(f'{url}/duplicate', json={'label': 'duplicate'}).status_code in (404, 405)
+        assert readonly_client.patch(url, json={'description': 'changed'}).status_code == 405
+        assert readonly_client.delete(url).status_code == 405
+    assert operation_computer.description == 'Original description'

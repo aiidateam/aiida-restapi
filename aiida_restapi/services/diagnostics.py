@@ -17,10 +17,12 @@ from aiida.manage.configuration import get_config
 
 from aiida_restapi.common.exceptions import InvalidRequestError
 from aiida_restapi.services import code as code_service
-from aiida_restapi.services import computer as computer_service
+from aiida_restapi.services.computer import ComputerService
 
 TEST_TIMEOUT_SECONDS = 60
+
 _slots = threading.BoundedSemaphore(2)
+_computer_service = ComputerService()
 
 
 class ResourceDiagnosticsBusyError(Exception):
@@ -102,7 +104,7 @@ def _run_worker() -> None:
     load_profile(profile)
     if kind == 'computer':
         computer = orm.Computer.collection.get(uuid=identifier)
-        result = computer_service.check_computer(computer, Path(result_path).parent)
+        result = _computer_service.check_computer(computer, Path(result_path).parent)
     elif kind == 'code':
         code = orm.load_node(identifier)
         if not isinstance(code, orm.InstalledCode):
