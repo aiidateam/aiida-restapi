@@ -28,7 +28,11 @@ extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.intersphinx',
     'sphinx.ext.viewcode',
-    'aiida_restapi.graphql.sphinx_ext',
+]
+
+exclude_patterns = [
+    'user_guide/graphql.md',
+    'apidoc/aiida_restapi.graphql.rst',
 ]
 
 # General information about the project.
@@ -71,8 +75,6 @@ intersphinx_mapping = {
     'python': ('https://docs.python.org/3', None),
     'aiida': ('https://aiida-core.readthedocs.io/en/latest', None),
     # note pydantic and fastapi are not on sphinx
-    'graphql': ('https://graphql-core-3.readthedocs.io/en/latest', None),
-    'graphene': ('https://docs.graphene-python.org/en/latest', None),
 }
 autodoc_typehints = 'none'
 nitpick_ignore = [
@@ -81,19 +83,10 @@ nitpick_ignore = [
         for name in [
             'pydantic.main.BaseModel',
             'pydantic.types.Json',
-            'graphene.types.generic.GenericScalar',
-            'graphene.types.objecttype.ObjectType',
-            'graphene.types.scalars.String',
-            'graphene.types.objecttype.ObjectTypeMeta.__new__.<locals>.InterObjectType',
-            'graphene.types.objecttype.AiidaOrmObjectType',
-            'graphene.types.scalars.Scalar',
             'aiida.common.exceptions.FeatureNotAvailable',
             'aiida.common.exceptions.InputValidationError',
             'aiida.common.exceptions.EntryPointError',
             'aiida_restapi.aiida_db_mappings.Config',
-            'aiida_restapi.graphql.orm_factories.AiidaOrmObjectType',
-            'aiida_restapi.graphql.nodes.LinkObjectType',
-            'aiida_restapi.graphql.orm_factories.multirow_cls_factory.<locals>.AiidaOrmRowsType',
         ]
     ],
     *[
@@ -139,6 +132,7 @@ def run_apidoc(_):
         '-o',
         apidoc_dir,
         package_dir,
+        os.path.join(package_dir, 'graphql'),
         # Document the query package's re-exported public API once, not again per implementation module.
         *[
             os.path.join(package_dir, 'query', module)

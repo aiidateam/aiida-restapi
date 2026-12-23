@@ -73,12 +73,9 @@ source = { editable = "." }
 dependencies = [
     { name = "aiida-core" },
     { name = "fastapi" },
-    { name = "graphene" },
-    { name = "lark" },
     { name = "python-dateutil" },
     { name = "python-multipart", version = "0.0.32", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "python-multipart", version = "0.0.33", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "starlette-graphene3" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -86,7 +83,6 @@ dependencies = [
 docs = [
     { name = "myst-parser", version = "4.0.1", source = { registry = "https://pypi.org/simple" }, extra = ["linkify"], marker = "python_full_version < '3.11'" },
     { name = "myst-parser", version = "5.1.0", source = { registry = "https://pypi.org/simple" }, extra = ["linkify"], marker = "python_full_version >= '3.11'" },
-    { name = "pygments-graphql" },
     { name = "sphinx", version = "8.1.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
@@ -95,6 +91,12 @@ docs = [
     { name = "sphinx-book-theme", version = "1.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "sphinx-external-toc" },
     { name = "sphinx-panels" },
+]
+graphql = [
+    { name = "graphene" },
+    { name = "lark" },
+    { name = "pygments-graphql" },
+    { name = "starlette-graphene3" },
 ]
 pre-commit = [
     { name = "pre-commit" },
@@ -124,15 +126,15 @@ requires-dist = [
     { name = "beautifulsoup4", marker = "extra == 'testing'", specifier = "~=4.12" },
     { name = "coverage", marker = "extra == 'testing'" },
     { name = "fastapi", specifier = "~=0.162.2" },
-    { name = "graphene", specifier = "~=3.0" },
+    { name = "graphene", marker = "extra == 'graphql'", specifier = "~=3.0" },
     { name = "httpx", marker = "extra == 'testing'", specifier = "~=0.27.2" },
     { name = "httpx2", marker = "extra == 'testing'", specifier = ">=2.0.0" },
-    { name = "lark", specifier = "~=1.3.0" },
+    { name = "lark", marker = "extra == 'graphql'", specifier = "~=1.3.0" },
     { name = "myst-parser", extras = ["linkify"], marker = "extra == 'docs'", specifier = ">=0.13.7" },
     { name = "numpy", marker = "extra == 'testing'", specifier = "~=2.0" },
     { name = "pgtest", marker = "extra == 'testing'", specifier = "~=1.3,>=1.3.1" },
     { name = "pre-commit", marker = "extra == 'pre-commit'", specifier = "~=2.12" },
-    { name = "pygments-graphql", marker = "extra == 'docs'" },
+    { name = "pygments-graphql", marker = "extra == 'graphql'" },
     { name = "pytest", marker = "extra == 'testing'", specifier = "~=9.0" },
     { name = "pytest-cov", marker = "extra == 'testing'", specifier = "~=7.0" },
     { name = "pytest-regressions", marker = "extra == 'testing'", specifier = "~=2.2" },
@@ -143,11 +145,11 @@ requires-dist = [
     { name = "sphinx-book-theme", marker = "extra == 'docs'" },
     { name = "sphinx-external-toc", marker = "extra == 'docs'" },
     { name = "sphinx-panels", marker = "extra == 'docs'" },
-    { name = "starlette-graphene3", specifier = "~=0.6.0" },
+    { name = "starlette-graphene3", marker = "extra == 'graphql'", specifier = "~=0.6.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.1" },
     { name = "wheel", marker = "extra == 'testing'", specifier = "~=0.31" },
 ]
-provides-extras = ["docs", "pre-commit", "testing"]
+provides-extras = ["docs", "graphql", "pre-commit", "testing"]
 
 [[package]]
 name = "aio-pika"
