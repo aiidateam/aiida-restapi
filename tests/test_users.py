@@ -36,6 +36,45 @@ def test_get_users(client: TestClient):
     assert len(response.json()['data']) == 2 + 1
 
 
+def test_get_default_user(client: TestClient):
+    """Test retrieving the default user for the active profile."""
+    user = orm.User.collection.get_default()
+    assert user is not None
+    available_computer = orm.Computer(
+        label='available',
+        hostname='available.example.org',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+        workdir='/tmp/aiida',
+    ).store()
+    orm.AuthInfo(computer=available_computer, user=user).store()
+    disabled_computer = orm.Computer(
+        label='disabled',
+        hostname='disabled.example.org',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+        workdir='/tmp/aiida',
+    ).store()
+    orm.AuthInfo(computer=disabled_computer, user=user, enabled=False).store()
+    other_user = orm.User(email='other@example.org').store()
+    foreign_computer = orm.Computer(
+        label='foreign',
+        hostname='foreign.example.org',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+        workdir='/tmp/aiida',
+    ).store()
+    orm.AuthInfo(computer=foreign_computer, user=other_user).store()
+
+    response = client.get('/users/default')
+
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('application/vnd.api+json')
+    assert response.json()['data']['id'] == str(user.pk)
+    assert response.json()['data']['type'] == 'users'
+    assert response.json()['meta']['available_computer_uuids'] == [str(available_computer.uuid)]
+
+
 def test_get_user(client: TestClient, default_users: list[int | None]):
     """Test retrieving a single user."""
     for user_id in default_users:

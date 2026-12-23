@@ -12,7 +12,9 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 
 ## Features
 
-- `/users` (GET/POST) and `/users/<id>` (GET) endpoints
+- `/users` (GET/POST), `/users/<id>` (GET), and `/users/default` (GET)
+  endpoints; the default User resource includes the UUIDs of Computers enabled
+  for that user in JSON:API `meta`, without exposing AuthInfo credentials
 - `User` `pydantic` model for validation
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
