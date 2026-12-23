@@ -66,6 +66,10 @@ API process.
 `/v0/profiles` lists the currently served profile as a JSON:API collection.
 All profile-dependent routes validate their UUID against the loaded profile before execution.
 This is a context guard, not authentication or authorization.
+Built-in `metadata_router` instances expose read-only environment metadata at
+the global API prefix, including schemas, projections, node types, download
+formats, and calculation entry points. They do not change the startup
+requirement for a loaded profile or the profile-scoping of plugin routes.
 The [roadmap](roadmap.md) records the deferred multi-profile work.
 
 ## Validation

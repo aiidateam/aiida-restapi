@@ -134,6 +134,8 @@ def create_app() -> FastAPI:
             request_validation_error_handlers.append(module.handle_request_validation_errors)
         if module is server:
             continue
+        if metadata_router := getattr(module, 'metadata_router', None):
+            api_router.include_router(metadata_router)
         if read_router := getattr(module, 'read_router', None):
             profile_router.include_router(read_router)
         if not config.read_only and (write_router := getattr(module, 'write_router', None)):

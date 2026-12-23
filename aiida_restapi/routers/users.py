@@ -16,13 +16,14 @@ from aiida_restapi.jsonapi.models.aiida import UserCollectionDocument, UserResou
 from aiida_restapi.services.entity import EntityService
 from aiida_restapi.services.user import load_default_user
 
+metadata_router = APIRouter(prefix='/users')
 read_router = APIRouter(prefix='/users')
 write_router = APIRouter(prefix='/users')
 
 service = EntityService[orm.User, orm.User.ReadModel](orm.User)
 
 
-@read_router.get(
+@metadata_router.get(
     '/schema',
     response_class=JsonSchemaResponse,
     response_model=dict[str, t.Any],
@@ -40,7 +41,7 @@ async def get_users_schema(
     return service.get_schema(which=which)
 
 
-@read_router.get(
+@metadata_router.get(
     '/projections',
     response_model=list[str],
 )

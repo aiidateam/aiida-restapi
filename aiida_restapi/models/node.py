@@ -49,10 +49,6 @@ class NodeType(pdt.BaseModel):
         description='The AiiDA node type string.',
         examples=['data.core.int.Int.'],
     )
-    nodes: str = pdt.Field(
-        description='The URL to access nodes of this type.',
-        examples=['../nodes?filter[node_type]=data.core.int.Int.'],
-    )
     projections: str = pdt.Field(
         description='The URL to access projectable properties of this node type.',
         examples=['../nodes/projections?type=data.core.int.Int.'],
