@@ -39,7 +39,7 @@ class JsonApiAdapter:
         """Update the hook mapping with new hooks.
 
         :param new_hooks: A dictionary of resource type to Hook class mappings.
-        :type new_hooks: dict[str, type[Hook]]
+        :type new_hooks: ``dict[str, type[Hook]]``
         """
         cls.HOOKS.update(new_hooks)
 
@@ -305,7 +305,7 @@ class JsonApiAdapter:
         :param resource_type: The resource type.
         :type resource_type: str
         :return: The hook class.
-        :rtype: type[Hook]
+        :rtype: ``type[Hook]``
         """
         return cls.HOOKS.get(resource_type, hooks.BaseHook)
 

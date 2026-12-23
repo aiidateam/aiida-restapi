@@ -133,7 +133,7 @@ class BaseHook:
         :param resource_type: The type of the resource.
         :type resource_type: str
         :param orm_class: The ORM class of the resource.
-        :type orm_class: type[orm.Entity]
+        :type orm_class: ``type[orm.Entity]``
         :param cache: An optional cache for included resources.
         :type cache: IncludedItemParamsCache | None
         :return: A tuple containing identifier, type, attributes, and foreign fields of the included resource,

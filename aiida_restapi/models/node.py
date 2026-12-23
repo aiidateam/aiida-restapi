@@ -184,7 +184,7 @@ class NodeModelRegistry:
         :param node_type: The AiiDA node type string.
         :type node_type: str
         :return: The corresponding Pydantic model class.
-        :rtype: type[OrmModel] | None
+        :rtype: ``type[OrmModel] | None``
         """
         if (model_dict := self._models.get(node_type)) is None:
             raise MissingEntryPointError(f'Unknown node type: {node_type}')
@@ -205,7 +205,7 @@ class NodeModelRegistry:
             presence of `attributes` (for `write`) or `args` (for `constructor`) in the payload.
         :type which: str
         :return: The corresponding Pydantic model class for node creation.
-        :rtype: type[OrmModel]
+        :rtype: ``type[OrmModel]``
         """
         node_type = payload.get('node_type')
         if not isinstance(node_type, str):
