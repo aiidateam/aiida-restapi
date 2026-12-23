@@ -63,14 +63,14 @@ def test_root_path_in_server_and_jsonapi_links(monkeypatch):
         assert response.json()['data']['links']['self'].startswith('/proxy/v0/users/')
 
 
-def test_route_redirects(app: FastAPI):
-    client = TestClient(app)
-    response = client.get('/')
-    assert response.status_code == 200
-    assert '/endpoints' in response.url.path
-    response = client.get(API_CONFIG['PREFIX'])
-    assert response.status_code == 200
-    assert '/endpoints' in response.url.path
+def test_only_versioned_api_root_redirects():
+    with TestClient(create_app()) as client:
+        assert client.get('/', follow_redirects=False).status_code == 404
+        response = client.get(API_CONFIG['PREFIX'], follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers['location'] == '/v0/server/endpoints/table'
+        assert client.get(response.headers['location']).status_code == 200
+        assert client.get('/v0/v0', follow_redirects=False).status_code == 404
 
 
 def test_registered_router_plugin_is_mounted_under_its_entry_point_name(monkeypatch):
