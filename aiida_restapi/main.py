@@ -26,6 +26,7 @@ from aiida_restapi.plugins import PluginRouter
 from aiida_restapi.profiles import require_profile
 from aiida_restapi.routers import (
     codes,
+    comments,
     computers,
     daemon,
     groups,
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
         server,
         users,
         codes,
+        comments,
         computers,
         groups,
         nodes,
