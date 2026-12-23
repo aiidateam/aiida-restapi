@@ -13,3 +13,12 @@ Future work must also address backend lifecycle, profile discovery and availabil
 
 Keep the profile UUID route structure and JSON:API discovery collection compatible when extending the API to serve multiple profiles.
 The UUID identifies a profile configuration, not an authenticated user or server.
+
+## User management
+
+Changing the profile's default user through the API is deferred.
+The AiiDA CLI updates the profile configuration and refreshes the default-user cache in its own process, but other running AiiDA processes or API workers may retain stale state.
+Revisit this endpoint if AiiDA provides a way to coordinate default-user changes across processes.
+
+User deletion is not exposed: the AiiDA ORM does not provide a user deletion operation.
+Revisit it if AiiDA provides a supported operation with appropriate provenance and integrity guarantees.
