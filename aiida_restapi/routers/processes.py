@@ -14,15 +14,15 @@ from aiida_restapi.common.responses import JsonApiResponse, download_directory, 
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import aiida, errors
-from aiida_restapi.models.process import (
+from aiida_restapi.jsonapi.models.aiida import (
     CalcJobOutputDocument,
     PausedProcessesDocument,
     ProcessActionDocument,
     ProcessReportDocument,
     ProcessStatusDocument,
     ProcessStatusResource,
-    ProcessSubmission,
 )
+from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.query import CollectionQueryParams, collection_query_params
 from aiida_restapi.services.process import ProcessService
 

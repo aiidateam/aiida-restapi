@@ -15,6 +15,15 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - `/users` (GET/POST), `/users/<id>` (GET), and `/users/default` (GET)
   endpoints; the default User resource includes the UUIDs of Computers enabled
   for that user in JSON:API `meta`, without exposing AuthInfo credentials
+- `/computers/{identifier}/configuration` (GET) reports whether the Computer
+  is configured and enabled for the profile's default user, without returning
+  authentication parameters
+- `/computers/{identifier}/configuration` (PATCH) configures the Computer for
+  the profile's default user using the contract described below
+- `/computers/{identifier}/test` (POST) runs bounded Computer diagnostics with
+  individual check results and explicit temporary-file cleanup status
+- `/codes/{identifier}/test` (POST) checks an InstalledCode's
+  absolute executable path without executing the program
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
@@ -23,6 +32,73 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
 - Dynamically registered router plugins mounted under `/v0/profiles/{profile_uuid}/plugins/<name>`
+
+## Computer configuration
+
+`PATCH /v0/profiles/{profile_uuid}/computers/{identifier}/configuration`
+partially updates the Computer's authentication options for the default AiiDA
+user. Supply its UUID as the JSON:API resource ID, even when the path uses a
+numeric Computer ID:
+
+```json
+{
+  "data": {
+    "type": "computer-configuration",
+    "id": "COMPUTER_UUID",
+    "attributes": {"use_login_shell": true, "safe_interval": 1.0}
+  }
+}
+```
+
+Only `core.local` and `core.ssh` are supported. SSH permits only
+`RejectPolicy`; an existing permissive key policy must be explicitly replaced.
+`proxy_command` may be set or cleared and runs on the API host as the server
+user when the transport connects. Known host keys must be established separately
+before connecting; this endpoint neither verifies a host nor tests a connection.
+
+SSH proxy settings are validated after merging with existing values: ProxyJump
+and ProxyCommand are mutually exclusive. ProxyCommand uses AiiDA's argument
+parsing rather than shell expressions.
+
+Omitted attributes retain their existing values; null is not supported.
+Optionally include `"meta": {"expected_configured": false}` in `data` to reject
+the update with HTTP 409 if the configuration's presence has changed. This
+check is not atomic or a version check and does not detect changes to an
+existing configuration. Callers should serialize concurrent updates to the
+same configuration. A successful response contains only configured and enabled
+status, never authentication parameters. The API does not provide authorization;
+deployments must protect this state-changing operation.
+
+## Computer diagnostics
+
+`POST /v0/profiles/{profile_uuid}/computers/{identifier}/test` runs checks
+using AiiDA's transport and scheduler for the default user. It opens a
+connection, executes commands, queries the scheduler, determines the remote
+username, and creates the configured work directory if necessary. It then
+uploads and retrieves a temporary file in a uniquely named
+`.aiida-restapi-test-*` directory and attempts to remove that directory.
+The response lists each check's status without remote output or credentials.
+Only enabled `core.local` and strict `core.ssh` configurations are supported.
+An SSH proxy command, if configured, runs on the API host. This operation is
+unavailable in read-only mode and must be protected by deployment authorization.
+
+The worker is limited to 60 seconds. A timeout or interrupted request may leave
+a remote probe directory, or commands still running remotely; cleanup is
+reported as unknown in the timeout response. A failed cleanup is reported
+separately. Login-shell performance is not measured. These diagnostics do not
+submit a job or prove a calculation will succeed.
+
+## InstalledCode executable diagnostics
+
+`POST /v0/profiles/{profile_uuid}/codes/{identifier}/test`
+opens the InstalledCode's configured transport and checks whether its absolute
+path is a regular file accessible for execution by the remote user. It runs a
+shell test, but does not execute the program, its prepend commands, or submit a
+job. Relative paths return `skipped`, not success. Results are `passed`,
+`failed`, `skipped`, or `timed_out`; failure and skip reasons are machine
+readable. It uses the same restricted transports and 60-second timeout as
+Computer diagnostics, shares their capacity limit, and is unavailable in
+read-only mode. Login-shell startup commands may have side effects.
 
 ## Process endpoints
 

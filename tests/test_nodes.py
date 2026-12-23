@@ -519,13 +519,26 @@ async def test_create_code(async_client: AsyncClient, default_computers: list[st
             json={
                 'node_type': 'data.core.code.installed.InstalledCode.',
                 'label': 'test_code',
+                'description': 'Test code',
                 'computer': computer.pk,
                 'attributes': {
                     'filepath_executable': '/bin/true',
+                    'input_plugin': 'core.arithmetic.add',
+                    'prepend_text': 'echo setup',
+                    'append_text': 'echo cleanup',
+                    'use_double_quotes': True,
                 },
             },
         )
-    assert response.status_code == 200, response.content
+        assert response.status_code == 200, response.content
+        code = orm.load_node(response.json()['data']['id'])
+        assert code.computer.uuid == comp_id
+        assert code.description == 'Test code'
+        assert code.filepath_executable.as_posix() == '/bin/true'
+        assert code.default_calc_job_plugin == 'core.arithmetic.add'
+        assert code.prepend_text == 'echo setup'
+        assert code.append_text == 'echo cleanup'
+        assert code.use_double_quotes is True
 
 
 def test_create_list(client: TestClient):

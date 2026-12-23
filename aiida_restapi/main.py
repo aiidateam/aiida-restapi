@@ -25,6 +25,7 @@ from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.plugins import PluginRouter
 from aiida_restapi.profiles import require_profile
 from aiida_restapi.routers import (
+    codes,
     computers,
     daemon,
     groups,
@@ -36,6 +37,7 @@ from aiida_restapi.routers import (
     tests,
     users,
 )
+from aiida_restapi.services.diagnostics import ResourceDiagnosticsBusyError
 
 PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
 PLUGIN_NAME_PATTERN = re.compile(r'[A-Za-z0-9_-]+\Z')
@@ -112,7 +114,18 @@ def create_app() -> FastAPI:
     profile_router = APIRouter(prefix='/profiles/{profile_uuid}', dependencies=[Depends(require_profile)])
 
     request_validation_error_handlers: list[RequestValidationErrorHandler] = []
-    for module in (server, users, computers, groups, nodes, querybuilder, processes, daemon, tests):
+    for module in (
+        server,
+        users,
+        codes,
+        computers,
+        groups,
+        nodes,
+        querybuilder,
+        processes,
+        daemon,
+        tests,
+    ):
         if hasattr(module, 'handle_request_validation_errors'):
             request_validation_error_handlers.append(module.handle_request_validation_errors)
         if module is server:
@@ -145,6 +158,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.NotExistent: 404,
             FileNotFoundError: 404,
             aiida_exceptions.MultipleObjectsError: 409,
+            restapi_exceptions.ConfigurationConflict: 409,
             restapi_exceptions.ProfileUnavailable: 409,
             aiida_exceptions.ValidationError: 422,
             pdt.ValidationError: 422,
@@ -162,6 +176,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.LicensingException: 451,
             restapi_exceptions.JsonApiException: 500,
             DaemonException: 500,
+            ResourceDiagnosticsBusyError: 503,
             Exception: 500,
         }.items()
     }
