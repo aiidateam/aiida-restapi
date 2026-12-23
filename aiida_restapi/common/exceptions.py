@@ -29,5 +29,9 @@ class GroupConflict(Exception):
     """A group operation conflicts with existing AiiDA data."""
 
 
+class NodeDeletionConflict(Exception):
+    """A node deletion no longer matches the confirmed preview."""
+
+
 class ProfileUnavailable(Exception):
     """Exception raised when a requested profile is not served by the API."""

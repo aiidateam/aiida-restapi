@@ -1,5 +1,12 @@
 # Known issues
 
+## Null values omitted from resource data
+
+The shared JSON response encoder excludes null values recursively. For example,
+a node extra explicitly stored as null is omitted when its extras are retrieved.
+Review response serialization so optional JSON:API members can still be omitted
+without dropping null values from user-provided resource data.
+
 ## Dump paths can escape the output directory
 
 AiiDA's group dumper derives process directory paths from mutable node labels

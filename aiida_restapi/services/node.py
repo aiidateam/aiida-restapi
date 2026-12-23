@@ -19,10 +19,12 @@ from aiida.plugins.entry_point import (
     load_entry_point_from_string,
 )
 from aiida.repository import File
+from aiida.tools import delete_nodes
 
-from aiida_restapi.common.exceptions import InvalidRequestError, QueryBuilderException
+from aiida_restapi.common.exceptions import InvalidRequestError, NodeDeletionConflict, QueryBuilderException
 from aiida_restapi.common.results import PaginatedResults
-from aiida_restapi.common.types import EntityIdentifier, NodeModelType, NodeType
+from aiida_restapi.common.types import EntityIdentifier
+from aiida_restapi.models.node import NodeDeletionRules
 from aiida_restapi.query import QueryParams
 
 from .entity import EntityService
@@ -31,7 +33,7 @@ if t.TYPE_CHECKING:
     from fastapi import UploadFile
 
 
-class NodeService(EntityService[NodeType, NodeModelType]):
+class NodeService(EntityService[orm.Node, orm.Node.BaseNodeModel]):
     """Service for managing AiiDA nodes."""
 
     FULL_TYPE_CONCATENATOR = '|'
@@ -39,6 +41,9 @@ class NodeService(EntityService[NodeType, NodeModelType]):
     DEFAULT_NAMESPACE_LABEL = '~no-entry-point~'
 
     with_key = 'node'
+
+    def __init__(self) -> None:
+        super().__init__(orm.Node)
 
     def export_download(
         self,
@@ -262,13 +267,13 @@ class NodeService(EntityService[NodeType, NodeModelType]):
 
     def add(
         self,
-        model: NodeModelType,
+        model: orm.Node.BaseNodeModel,
         files: dict[str, UploadFile] | None = None,
     ) -> dict[str, t.Any]:
         """Create new AiiDA node from its model.
 
         :param node_model: The AiiDA ORM model of the node to create.
-        :type model: NodeModelType
+        :type model: orm.Node.BaseNodeModel
         :param files: Optional list of files to attach to the node.
         :type files: dict[str, UploadFile] | None
         :return: The created and stored AiiDA node instance.
@@ -276,12 +281,67 @@ class NodeService(EntityService[NodeType, NodeModelType]):
         """
         node_cls = self._load_entry_point_from_node_type(model.node_type)
         files_dict = {key: lambda upload=upload: upload.file for key, upload in (files or {}).items()}
-        node = t.cast(NodeType, node_cls.from_model(model, files=files_dict))
+        node = node_cls.from_model(model, files=files_dict)
         node.store()
         return node.serialize(minimal=True)
 
+    def preview_deletion(
+        self, identifier: EntityIdentifier, traversal_rules: NodeDeletionRules
+    ) -> tuple[orm.Node, list[dict[str, t.Any]]]:
+        """Preview the AiiDA deletion cascade without deleting nodes.
+
+        :param identifier: Node PK or UUID.
+        :type identifier: EntityIdentifier
+        :param traversal_rules: Optional AiiDA deletion traversal overrides.
+        :type traversal_rules: NodeDeletionRules
+        :return: The starting node and the nodes in the cascade.
+        :rtype: tuple[orm.Node, list[dict[str, t.Any]]]
+        :raises NotExistent: If the node does not exist.
+        """
+        node = self.load_one(identifier)
+        if node.pk is None:
+            raise InvalidRequestError('Cannot delete an unstored node.')
+        pks, _ = delete_nodes([node.pk], dry_run=True, **traversal_rules)
+        nodes = self._deletion_nodes(pks)
+        if node.uuid not in {entry['uuid'] for entry in nodes}:
+            raise NodeDeletionConflict('Node deletion cascade changed; request a new preview.')
+        return node, nodes
+
+    def delete(
+        self,
+        identifier: EntityIdentifier,
+        traversal_rules: NodeDeletionRules,
+        confirmed_uuids: list[UUID],
+    ) -> None:
+        """Delete a node only if AiiDA's current cascade matches the confirmed UUIDs.
+
+        AiiDA computes the cascade before its deletion transaction, so concurrent
+        provenance changes can still occur after the comparison.
+
+        :param identifier: Node PK or UUID.
+        :type identifier: EntityIdentifier
+        :param traversal_rules: Optional AiiDA deletion traversal overrides.
+        :type traversal_rules: NodeDeletionRules
+        :param confirmed_uuids: The UUIDs confirmed from a previous preview.
+        :type confirmed_uuids: list[UUID]
+        :raises NotExistent: If the node does not exist.
+        :raises NodeDeletionConflict: If the current cascade differs from the confirmation.
+        """
+        node = self.load_one(identifier)
+        if node.pk is None:
+            raise InvalidRequestError('Cannot delete an unstored node.')
+        confirmed = {str(uuid) for uuid in confirmed_uuids}
+
+        def verify_cascade(pks: set[int]) -> bool:
+            actual = {entry['uuid'] for entry in self._deletion_nodes(pks)}
+            if node.uuid not in actual or actual != confirmed:
+                raise NodeDeletionConflict('Node deletion cascade changed; request a new preview.')
+            return False
+
+        delete_nodes([node.pk], dry_run=verify_cascade, **traversal_rules)
+
     def update(self, identifier: EntityIdentifier, model: orm.Node.MutableNodeFields) -> dict[str, t.Any]:
-        """Update an existing AiiDA node.
+        """Update supplied node fields, merging extras by key.
 
         :param identifier: The identifier of the node to update.
         :type identifier: EntityIdentifier
@@ -291,10 +351,30 @@ class NodeService(EntityService[NodeType, NodeModelType]):
         :rtype: dict[str, t.Any]
         """
         node = self.entity_class.collection.get(**self._lookup_kwargs(identifier))
-        node.label = model.label or node.label
-        node.description = model.description or node.description
-        node.base.extras.set_many(model.extras)
+        if 'label' in model.model_fields_set:
+            node.label = model.label
+        if 'description' in model.model_fields_set:
+            node.description = model.description
+        if 'extras' in model.model_fields_set:
+            node.base.extras.set_many(model.extras)
         return node.serialize(minimal=True)
+
+    def _deletion_nodes(self, pks: set[int]) -> list[dict[str, t.Any]]:
+        """Return node details for an AiiDA deletion cascade."""
+        if not pks:
+            return []
+        rows = (
+            orm.QueryBuilder()
+            .append(orm.Node, filters={'id': {'in': list(pks)}}, project=['uuid', 'id', 'node_type', 'label'])
+            .all()
+        )
+        nodes = [
+            {'uuid': str(uuid), 'pk': pk, 'node_type': node_type, 'label': label}
+            for uuid, pk, node_type, label in sorted(rows, key=lambda row: row[1])
+        ]
+        if len(nodes) != len(pks):
+            raise NodeDeletionConflict('Node deletion cascade changed; request a new preview.')
+        return nodes
 
     def _validate_full_type(self, full_type: str) -> None:
         """Validate that the `full_type` is a valid full type unique node identifier.
@@ -387,17 +467,17 @@ class NodeService(EntityService[NodeType, NodeModelType]):
 
         return filters
 
-    def _load_entry_point_from_node_type(self, node_type: str) -> NodeType:
+    def _load_entry_point_from_node_type(self, node_type: str) -> type[orm.Node]:
         """Return the loaded entry point for the given `node_type`.
 
         :param node_type: the `node_type` unique node type identifier
         :type node_type: str
         :return: the loaded entry point
-        :rtype: NodeType
+        :rtype: ``type[orm.Node]``
         :raises ValueError: if the `node_type` is invalid
         """
         try:
-            return t.cast(NodeType, load_node_class(node_type))
+            return t.cast(type[orm.Node], load_node_class(node_type))
         except (exceptions.DbContentError, exceptions.MissingEntryPointError) as exception:
             raise EntryPointError(f'invalid node type `{node_type}`') from exception
 

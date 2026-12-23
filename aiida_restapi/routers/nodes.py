@@ -13,7 +13,7 @@ from aiida.cmdline.utils.decorators import with_dbenv
 from aiida.common import exceptions as aiida_exceptions
 from fastapi import APIRouter, Body, Depends, Form, Query, Request, UploadFile
 from fastapi import exceptions as fastapi_exceptions
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from typing_extensions import TypeAlias
 
 from aiida_restapi import query
@@ -28,8 +28,14 @@ from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.jsonapi.models import aiida, errors
-from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
-from aiida_restapi.models.node import NodeModelRegistry, NodeStatistics, NodeType
+from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument, JsonApiResourceDocument
+from aiida_restapi.models.node import (
+    NodeDeletionConfirmation,
+    NodeDeletionPreview,
+    NodeModelRegistry,
+    NodeStatistics,
+    NodeType,
+)
 from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.services.node import NodeService
 
@@ -37,7 +43,7 @@ metadata_router = APIRouter(prefix='/nodes')
 read_router = APIRouter(prefix='/nodes')
 write_router = APIRouter(prefix='/nodes')
 
-service = NodeService[orm.Node, orm.Node.ReadModel](orm.Node)
+service = NodeService()
 
 model_registry = NodeModelRegistry()
 
@@ -551,6 +557,27 @@ def download_node(
     )
 
 
+@read_router.post(
+    '/{identifier}/deletion-preview',
+    response_class=JsonApiResponse,
+    response_model=aiida.NodeDeletionPreviewDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Node not found'},
+        409: {'model': JsonApiErrorDocument, 'description': 'Cascade changed during preview'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid traversal rules'},
+    },
+)
+@with_dbenv()
+def preview_node_deletion(
+    identifier: EntityIdentifier,
+    options: NodeDeletionPreview,
+) -> dict[str, t.Any]:
+    """Preview the complete node cascade for an AiiDA deletion."""
+    node, nodes = service.preview_deletion(identifier, options.traversal_rules)
+    return {'data': {'type': 'node-deletion-previews', 'id': node.uuid, 'attributes': {'nodes': nodes}}}
+
+
 @write_router.post(
     '',
     response_class=JsonApiResponse,
@@ -697,3 +724,20 @@ async def update_node(
         resource_identity=orm.Node.identity_field,
         resource_type='nodes',
     )
+
+
+@write_router.delete(
+    '/{identifier}',
+    status_code=204,
+    response_class=Response,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Node not found'},
+        409: {'model': JsonApiErrorDocument, 'description': 'Cascade differs from the confirmed preview'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid deletion confirmation'},
+    },
+)
+@with_dbenv()
+def delete_node(identifier: EntityIdentifier, confirmation: NodeDeletionConfirmation) -> Response:
+    """Delete the confirmed AiiDA node cascade."""
+    service.delete(identifier, confirmation.traversal_rules, confirmation.confirmed_uuids)
+    return Response(status_code=204)

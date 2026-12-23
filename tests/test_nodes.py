@@ -75,6 +75,71 @@ def test_get_node_projections(client: TestClient):
     assert response.json() == sorted(orm.Node.fields.keys())
 
 
+def test_delete_node_requires_matching_cascade(client: TestClient):
+    """Deletion must reject a stale preview and remove only the confirmed cascade."""
+    source = orm.Int(1).store()
+    calculation = orm.CalcFunctionNode()
+    calculation.base.links.add_incoming(source, link_type=LinkType.INPUT_CALC, link_label='input')
+    calculation.store()
+    output = orm.Int(2)
+    output.base.links.add_incoming(calculation, link_type=LinkType.CREATE, link_label='output')
+    output.store()
+
+    url = f'/nodes/{source.uuid}'
+    preview = client.post(f'{url}/deletion-preview', json={})
+    assert preview.status_code == 200
+    entries = preview.json()['data']['attributes']['nodes']
+    assert {entry['uuid'] for entry in entries} == {source.uuid, calculation.uuid, output.uuid}
+
+    confirmation = {'confirmed_uuids': [entry['uuid'] for entry in entries]}
+    dependent = orm.CalcFunctionNode()
+    dependent.base.links.add_incoming(output, link_type=LinkType.INPUT_CALC, link_label='input')
+    dependent.store()
+    response = client.request('DELETE', url, json=confirmation)
+    assert response.status_code == 409
+    assert orm.load_node(source.uuid)
+    assert orm.load_node(calculation.uuid)
+    assert orm.load_node(output.uuid)
+    assert orm.load_node(dependent.uuid)
+
+    preview = client.post(f'{url}/deletion-preview', json={})
+    assert preview.status_code == 200
+    confirmation['confirmed_uuids'] = [entry['uuid'] for entry in preview.json()['data']['attributes']['nodes']]
+    response = client.request('DELETE', url, json=confirmation)
+    assert response.status_code == 204
+    assert orm.QueryBuilder().append(orm.Node).count() == 0
+
+
+def test_node_deletion_options_and_read_only(client: TestClient, read_only_app):
+    """Preview supports toggleable rules and remains available in read-only mode."""
+    calculation = orm.CalcFunctionNode().store()
+    output = orm.Int(1)
+    output.base.links.add_incoming(calculation, link_type=LinkType.CREATE, link_label='output')
+    output.store()
+    url = f'/nodes/{calculation.uuid}'
+    options = {'traversal_rules': {'create_forward': False}}
+    with TestClient(read_only_app) as readonly:
+        preview = readonly.post(f'{url}/deletion-preview', json=options)
+        assert preview.status_code == 200
+        assert [node['uuid'] for node in preview.json()['data']['attributes']['nodes']] == [calculation.uuid]
+        response = readonly.request('DELETE', url, json={'confirmed_uuids': [calculation.uuid], **options})
+        assert response.status_code in (404, 405)
+
+    assert (
+        client.post(f'{url}/deletion-preview', json={'traversal_rules': {'input_calc_forward': False}}).status_code
+        == 422
+    )
+    assert (
+        client.post(f'{url}/deletion-preview', json={'traversal_rules': {'create_forward': 'false'}}).status_code == 422
+    )
+    assert client.request('DELETE', url, json={'confirmed_uuids': []}).status_code == 422
+    assert client.post('/nodes/999999999/deletion-preview', json={}).status_code == 404
+
+    response = client.request('DELETE', url, json={'confirmed_uuids': [calculation.uuid], **options})
+    assert response.status_code == 204
+    assert orm.load_node(output.uuid)
+
+
 def test_get_node_projections_by_type(client: TestClient):
     """Test get projections for nodes by valid type."""
     response = client.get('/v0/nodes/projections?type=data.core.int.Int.')
@@ -885,6 +950,33 @@ def test_update_node(client: TestClient, default_nodes: list[str | None]):
     assert check_extras.status_code == 200, check_extras.content
     extras = check_extras.json()['data']['attributes']
     assert extras['new_extra'] == 'new_value'
+
+
+def test_update_node_clears_fields_and_preserves_omitted_values(client: TestClient):
+    """Empty strings clear metadata while omitted fields and other extras remain unchanged."""
+    node = orm.Int(1).store()
+    node.label = 'original label'
+    node.description = 'original description'
+    node.base.extras.set_many({'keep': 1, 'replace': 2})
+
+    response = client.patch(f'/nodes/{node.uuid}', json={'label': '', 'extras': {'replace': None}})
+    assert response.status_code == 200, response.text
+    attributes = response.json()['data']['attributes']
+    assert attributes['label'] == ''
+    assert attributes['description'] == 'original description'
+
+    response = client.patch(f'/nodes/{node.pk}', json={'description': ''})
+    assert response.status_code == 200, response.text
+    attributes = response.json()['data']['attributes']
+    assert attributes['label'] == ''
+    assert attributes['description'] == ''
+
+    response = client.get(f'/nodes/{node.uuid}/extras')
+    assert response.status_code == 200, response.text
+    assert response.json()['data']['attributes']['keep'] == 1
+    extras = orm.load_node(node.uuid).base.extras.all
+    assert extras['keep'] == 1
+    assert extras['replace'] is None
 
 
 @pytest.mark.anyio

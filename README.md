@@ -223,6 +223,31 @@ Active processes can be controlled with `POST /v0/profiles/{profile_uuid}/proces
 and may leave remote jobs orphaned; clients should require explicit
 confirmation before using it.
 
+## Node updates
+
+`PATCH /v0/profiles/{profile_uuid}/nodes/{identifier}` updates the supplied
+`label`, `description`, and `extras`. Omitted fields are unchanged; empty
+strings clear the label or description. Extras are merged by key, and a null
+extra value is stored as a value rather than removing the key. Currently,
+null-valued extras are omitted from API responses.
+
+## Node deletion
+
+`POST /v0/profiles/{profile_uuid}/nodes/{identifier}/deletion-preview` accepts
+`{}` or `{"traversal_rules": {...}}` and returns the complete AiiDA deletion
+cascade in `data.attributes.nodes`, with each node's UUID, PK, type, and label.
+It is available in read-only mode. The optional boolean traversal overrides are
+`create_forward`, `call_calc_forward`, and `call_work_forward`; omitted rules
+use AiiDA defaults.
+
+To delete, send `DELETE /v0/profiles/{profile_uuid}/nodes/{identifier}` with
+`{"confirmed_uuids": ["..."], "traversal_rules": {...}}`, supplying every UUID
+from the preview and the same traversal options. The server recomputes the
+cascade and returns 409 without deleting if it differs. AiiDA computes the
+cascade before its deletion transaction, so concurrent provenance changes can
+still occur after the comparison. Deletion does not stop running processes or
+clean remote working directories; handle those separately before deleting.
+
 ## Node downloads
 
 `GET /v0/profiles/{profile_uuid}/nodes/{identifier}/download?format=...` returns an attachment and

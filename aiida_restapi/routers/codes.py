@@ -17,7 +17,7 @@ from aiida_restapi.services.node import NodeService
 
 write_router = APIRouter(prefix='/codes')
 
-service = NodeService[orm.Node, orm.Node.ReadModel](orm.Node)
+service = NodeService()
 computer_service = ComputerService()
 
 
