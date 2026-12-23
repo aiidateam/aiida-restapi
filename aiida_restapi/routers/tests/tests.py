@@ -26,9 +26,9 @@ async def test_nodes_mutate(request: Request) -> HTMLResponse:
     )
     js = here / 'templates' / 'node_mutation.js'
     return templates.TemplateResponse(
-        'node_mutation.html',
-        {
-            'request': request,
+        request=request,
+        name='node_mutation.html',
+        context={
             'css': css.read_text(),
             'js': js.read_text(),
             'api_prefix': profile_api_path(request),
@@ -43,9 +43,9 @@ async def test_querybuilder(request: Request) -> HTMLResponse:
     """Serve page to test query builder endpoint."""
     js = here / 'templates' / 'querybuilder.js'
     return templates.TemplateResponse(
-        'querybuilder.html',
-        {
-            'request': request,
+        request=request,
+        name='querybuilder.html',
+        context={
             'css': css.read_text(),
             'js': js.read_text(),
             'api_prefix': profile_api_path(request),

@@ -80,6 +80,15 @@ def test_root_path_in_server_and_jsonapi_links(monkeypatch, aiida_profile):
         assert '"/nodes/schema?type="' in page.text
 
 
+def test_querybuilder_page_respects_root_path(monkeypatch, aiida_profile):
+    monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
+
+    with TestClient(create_app(), root_path='/proxy') as client:
+        page = client.get(f'/proxy/v0/profiles/{aiida_profile.uuid}/tests/querybuilder')
+        assert page.status_code == 200
+        assert f'data-api-prefix="/proxy/v0/profiles/{aiida_profile.uuid}"' in page.text
+
+
 def test_root_path_in_repository_links(monkeypatch, aiida_profile):
     monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
     node = orm.Data()
