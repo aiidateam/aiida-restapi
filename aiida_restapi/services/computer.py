@@ -33,7 +33,9 @@ def configuration_status(computer: orm.Computer) -> dict[str, bool]:
 
 
 def configure(
-    computer: orm.Computer, params: dict[str, t.Any], expected_configured: bool | None = None
+    computer: orm.Computer,
+    params: Mapping[str, object],
+    expected_configured: bool | None = None,
 ) -> dict[str, bool]:
     """Update transport options for the default user without exposing them.
 
