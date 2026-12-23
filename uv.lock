@@ -73,12 +73,9 @@ source = { editable = "." }
 dependencies = [
     { name = "aiida-core" },
     { name = "fastapi" },
-    { name = "graphene" },
-    { name = "lark" },
     { name = "python-dateutil" },
     { name = "python-multipart", version = "0.0.32", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "python-multipart", version = "0.0.33", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "starlette-graphene3" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -86,7 +83,6 @@ dependencies = [
 docs = [
     { name = "myst-parser", version = "4.0.1", source = { registry = "https://pypi.org/simple" }, extra = ["linkify"], marker = "python_full_version < '3.11'" },
     { name = "myst-parser", version = "5.1.0", source = { registry = "https://pypi.org/simple" }, extra = ["linkify"], marker = "python_full_version >= '3.11'" },
-    { name = "pygments-graphql" },
     { name = "sphinx", version = "8.1.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
@@ -124,15 +120,12 @@ requires-dist = [
     { name = "beautifulsoup4", marker = "extra == 'testing'", specifier = "~=4.12" },
     { name = "coverage", marker = "extra == 'testing'" },
     { name = "fastapi", specifier = "~=0.162.2" },
-    { name = "graphene", specifier = "~=3.0" },
     { name = "httpx", marker = "extra == 'testing'", specifier = "~=0.27.2" },
     { name = "httpx2", marker = "extra == 'testing'", specifier = ">=2.0.0" },
-    { name = "lark", specifier = "~=1.3.0" },
     { name = "myst-parser", extras = ["linkify"], marker = "extra == 'docs'", specifier = ">=0.13.7" },
     { name = "numpy", marker = "extra == 'testing'", specifier = "~=2.0" },
     { name = "pgtest", marker = "extra == 'testing'", specifier = "~=1.3,>=1.3.1" },
     { name = "pre-commit", marker = "extra == 'pre-commit'", specifier = "~=2.12" },
-    { name = "pygments-graphql", marker = "extra == 'docs'" },
     { name = "pytest", marker = "extra == 'testing'", specifier = "~=9.0" },
     { name = "pytest-cov", marker = "extra == 'testing'", specifier = "~=7.0" },
     { name = "pytest-regressions", marker = "extra == 'testing'", specifier = "~=2.2" },
@@ -143,7 +136,6 @@ requires-dist = [
     { name = "sphinx-book-theme", marker = "extra == 'docs'" },
     { name = "sphinx-external-toc", marker = "extra == 'docs'" },
     { name = "sphinx-panels", marker = "extra == 'docs'" },
-    { name = "starlette-graphene3", specifier = "~=0.6.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.1" },
     { name = "wheel", marker = "extra == 'testing'", specifier = "~=0.31" },
 ]
@@ -1207,42 +1199,6 @@ wheels = [
 ]
 
 [[package]]
-name = "graphene"
-version = "3.4.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "graphql-core" },
-    { name = "graphql-relay" },
-    { name = "python-dateutil" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/f6/bf62ff950c317ed03e77f3f6ddd7e34aaa98fe89d79ebd660c55343d8054/graphene-3.4.3.tar.gz", hash = "sha256:2a3786948ce75fe7e078443d37f609cbe5bb36ad8d6b828740ad3b95ed1a0aaa", size = 44739, upload-time = "2024-11-09T20:44:25.757Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/66/e0/61d8e98007182e6b2aca7cf65904721fb2e4bce0192272ab9cb6f69d8812/graphene-3.4.3-py2.py3-none-any.whl", hash = "sha256:820db6289754c181007a150db1f7fff544b94142b556d12e3ebc777a7bf36c71", size = 114894, upload-time = "2024-11-09T20:44:23.851Z" },
-]
-
-[[package]]
-name = "graphql-core"
-version = "3.2.14"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9f/55/3f86cc857125e0a9d4ddf7a85a54c69d8c6436cd3c4e360ab6c4686140b8/graphql_core-3.2.14.tar.gz", hash = "sha256:efec124d951f2997e8f28bb9f056d0a3b4b11dce720e2225723ec20fac570af5", size = 610310, upload-time = "2026-11-06T21:41:59.878Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/5d/b8/c45a999940326178a32cc3ba7c88f7c661d0cff9399e78cb3898f9e96387/graphql_core-3.2.14-py3-none-any.whl", hash = "sha256:fb0eaaad81c558325f037a79dab7c6dd568cd17196030fb5c46fc4996948cc42", size = 279946, upload-time = "2026-11-06T21:41:58.085Z" },
-]
-
-[[package]]
-name = "graphql-relay"
-version = "3.2.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "graphql-core" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d1/13/98fbf8d67552f102488ffc16c6f559ce71ea15f6294728d33928ab5ff14d/graphql-relay-3.2.0.tar.gz", hash = "sha256:1ff1c51298356e481a0be009ccdff249832ce53f30559c1338f22a0e0d17250c", size = 50027, upload-time = "2022-04-16T11:03:45.447Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/74/16/a4cf06adbc711bd364a73ce043b0b08d8fa5aae3df11b6ee4248bcdad2e0/graphql_relay-3.2.0-py3-none-any.whl", hash = "sha256:c9b22bd28b170ba1fe674c74384a8ff30a76c8e26f88ac3aa1584dd3179953e5", size = 16940, upload-time = "2022-04-16T11:03:43.895Z" },
-]
-
-[[package]]
 name = "graphviz"
 version = "0.21"
 source = { registry = "https://pypi.org/simple" }
@@ -1686,15 +1642,6 @@ rmq = [
     { name = "aio-pika" },
     { name = "pamqp" },
     { name = "pytray" },
-]
-
-[[package]]
-name = "lark"
-version = "1.3.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/da/34/28fff3ab31ccff1fd4f6c7c7b0ceb2b6968d8ea4950663eadcb5720591a0/lark-1.3.1.tar.gz", hash = "sha256:b426a7a6d6d53189d318f2b6236ab5d6429eaf09259f1ca33eb716eed10d2905", size = 382732, upload-time = "2025-10-27T18:25:56.653Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/3d/14ce75ef66813643812f3093ab17e46d3a206942ce7376d31ec2d36229e7/lark-1.3.1-py3-none-any.whl", hash = "sha256:c629b661023a014c37da873b4ff58a817398d12635d3bbb2c5a03be7fe5d1e12", size = 113151, upload-time = "2025-10-27T18:25:54.882Z" },
 ]
 
 [[package]]
@@ -3315,18 +3262,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pygments-graphql"
-version = "1.0.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pygments" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/32/19/dcfcc1eac8e6382777bdcf29498afbe596820d45e2e68c492c3c34ce79ba/pygments-graphql-1.0.0.tar.gz", hash = "sha256:a330778d53d0f2b97e9c42573926da6d6f3d6e19748bab1b374d46db1167b9a4", size = 2838, upload-time = "2020-03-15T15:22:03.276Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/f4/975e125efb78321bff7db969d73a7d38d990dcefe967f3d76460b35e593c/pygments_graphql-1.0.0-py3-none-any.whl", hash = "sha256:696b727a7933f3273defdfd16d370f36c5c126c8a4903dd6e3fb2dae5a4236b9", size = 3185, upload-time = "2020-03-15T15:22:01.841Z" },
-]
-
-[[package]]
 name = "pynacl"
 version = "1.6.2"
 source = { registry = "https://pypi.org/simple" }
@@ -4253,21 +4188,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
-]
-
-[[package]]
-name = "starlette-graphene3"
-version = "0.6.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "graphene" },
-    { name = "graphql-core" },
-    { name = "starlette", version = "1.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "starlette", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/3c/f216ea04650e56de248bc6995ee87652e7002693198d8edc1076f650c29c/starlette-graphene3-0.6.0.tar.gz", hash = "sha256:cbe4ca397b24013d5b3161dd4144e9b3e836af0ef01a625bb6113946fc7d36d9", size = 9318, upload-time = "2022-06-01T13:17:24.523Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/40/64647d16f04ffdaf6cb502f73e2137c5f05cd3b0e521ade85a91aae4fe5d/starlette_graphene3-0.6.0-py3-none-any.whl", hash = "sha256:193ff6e0900a3259ccf76b534cd84eaa2feefcaf92652b3b0f54fc784c80ce14", size = 8954, upload-time = "2022-06-01T13:17:26.14Z" },
 ]
 
 [[package]]

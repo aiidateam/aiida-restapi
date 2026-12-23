@@ -19,10 +19,7 @@ dependencies = [
   'aiida-core~=2.9.4',
   'fastapi~=0.162.2',
   'uvicorn[standard]>=0.32.1',
-  'starlette-graphene3~=0.6.0',
-  'graphene~=3.0',
   'python-dateutil~=2.0',
-  'lark~=1.3.0',
   'python-multipart~=0.0.31',
 ]
 dynamic = ['description', 'version']
@@ -39,7 +36,6 @@ docs = [
   'sphinx-external-toc',
   'sphinx-book-theme',
   'sphinx-panels',
-  'pygments-graphql',
 ]
 pre-commit = ['pre-commit~=2.12']
 testing = [
@@ -96,10 +92,10 @@ warn_required_dynamic_aliases = true
 warn_untyped_fields = false
 
 [tool.pytest.ini_options]
+addopts = ['--ignore=tests/test_graphql']
 filterwarnings = [
   'ignore:Creating AiiDA configuration folder.*:UserWarning',
   'ignore::DeprecationWarning:pytest:',
-  'ignore::DeprecationWarning:lark:',
   'ignore::DeprecationWarning:pytz:',
   'ignore::DeprecationWarning:aiida:',
   'ignore::DeprecationWarning:plumpy:',

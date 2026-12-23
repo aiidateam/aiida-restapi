@@ -123,6 +123,12 @@ pytest -v
 
 See the [developer guide](http://aiida-restapi.readthedocs.io/en/latest/developer_guide/index.html) for more information.
 
+### GraphQL
+
+GraphQL is temporarily disabled. Its source, tests, and guide remain in the
+repository but are excluded from routine checks and published documentation.
+Its dependencies are not included.
+
 ## License
 
 MIT

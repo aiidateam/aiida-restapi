@@ -1,3 +1,11 @@
+exclude: >-
+  (?x)^(
+    aiida_restapi/graphql/.*|
+    aiida_restapi/static/filter_grammar\.lark|
+    tests/test_graphql/.*|
+    docs/source/user_guide/graphql\.md
+  )$
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0
