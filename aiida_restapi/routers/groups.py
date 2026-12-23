@@ -7,6 +7,7 @@ import typing as t
 from aiida import orm
 from aiida.cmdline.utils.decorators import with_dbenv
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
 
 from aiida_restapi import query
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
@@ -19,14 +20,21 @@ from aiida_restapi.jsonapi.models.aiida import (
     NodeCollectionDocument,
     UserResourceDocument,
 )
-from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
-from aiida_restapi.services.entity import EntityService
+from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument, JsonApiResourceDocument
+from aiida_restapi.models.group import (
+    GroupCopy,
+    GroupMoveNodes,
+    GroupNodeList,
+    GroupNodeSelection,
+    MutableGroupFields,
+)
+from aiida_restapi.services.group import GroupService
 
 metadata_router = APIRouter(prefix='/groups')
 read_router = APIRouter(prefix='/groups')
 write_router = APIRouter(prefix='/groups')
 
-service = EntityService[orm.Group, orm.Group.ReadModel](orm.Group)
+service = GroupService()
 
 
 @metadata_router.get(
@@ -215,6 +223,127 @@ async def get_group_extras(
 
 
 @write_router.post(
+    '/{identifier}/nodes/add',
+    response_class=JsonApiResponse,
+    response_model=GroupResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Group or node not found'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid node selection'},
+    },
+)
+@with_dbenv()
+def add_group_nodes(
+    request: Request,
+    identifier: EntityIdentifier,
+    selection: GroupNodeList,
+) -> dict[str, t.Any]:
+    """Add nodes to a group and report existing membership."""
+    group = service.load_one(identifier)
+    meta = service.add_nodes(group, selection.nodes)
+    return JsonApi.resource(
+        request,
+        group.serialize(minimal=True),
+        resource_identity=orm.Group.identity_field,
+        resource_type='groups',
+        meta=meta,
+    )
+
+
+@write_router.post(
+    '/{identifier}/nodes/remove',
+    response_class=JsonApiResponse,
+    response_model=GroupResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Group or node not found'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid node selection'},
+    },
+)
+@with_dbenv()
+def remove_group_nodes(
+    request: Request, identifier: EntityIdentifier, selection: GroupNodeSelection
+) -> dict[str, t.Any]:
+    """Remove selected nodes or all nodes from a group."""
+    group = service.load_one(identifier)
+    meta = service.remove_nodes(
+        group,
+        selection.nodes,
+        selection.all_nodes,
+    )
+    return JsonApi.resource(
+        request,
+        group.serialize(minimal=True),
+        resource_identity=orm.Group.identity_field,
+        resource_type='groups',
+        meta=meta,
+    )
+
+
+@write_router.post(
+    '/{identifier}/nodes/move',
+    response_class=JsonApiResponse,
+    response_model=GroupResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Group or node not found'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid node selection'},
+    },
+)
+@with_dbenv()
+def move_group_nodes(
+    request: Request,
+    identifier: EntityIdentifier,
+    selection: GroupMoveNodes,
+) -> dict[str, t.Any]:
+    """Move source members to another group, reporting partial selections."""
+    group = service.load_one(identifier)
+    meta = service.move_nodes(
+        group,
+        selection.target,
+        selection.nodes,
+        selection.all_nodes,
+    )
+    return JsonApi.resource(
+        request,
+        group.serialize(minimal=True),
+        resource_identity=orm.Group.identity_field,
+        resource_type='groups',
+        meta=meta,
+    )
+
+
+@write_router.post(
+    '/{identifier}/copy',
+    response_class=JsonApiResponse,
+    response_model=GroupResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Source group not found'},
+        409: {'model': JsonApiErrorDocument, 'description': 'Destination label is ambiguous or conflicts'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid destination label'},
+    },
+)
+@with_dbenv()
+def copy_group(
+    request: Request,
+    identifier: EntityIdentifier,
+    destination: GroupCopy,
+) -> dict[str, t.Any]:
+    """Copy group membership to a new or existing group."""
+    result = service.copy(
+        service.load_one(identifier),
+        destination.label,
+    )
+    return JsonApi.resource(
+        request,
+        result,
+        resource_identity=orm.Group.identity_field,
+        resource_type='groups',
+    )
+
+
+@write_router.post(
     '',
     response_class=JsonApiResponse,
     response_model=GroupResourceDocument,
@@ -240,3 +369,43 @@ async def create_group(
         resource_identity=orm.Group.identity_field,
         resource_type='groups',
     )
+
+
+@write_router.patch(
+    '/{identifier}',
+    response_class=JsonApiResponse,
+    response_model=GroupResourceDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Group not found'},
+        409: {'model': JsonApiErrorDocument, 'description': 'Group label already exists'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid mutable fields'},
+    },
+)
+@with_dbenv()
+def update_group(
+    request: Request,
+    identifier: EntityIdentifier,
+    fields: MutableGroupFields,
+) -> dict[str, t.Any]:
+    """Update a group's label, description, and/or extras."""
+    result = service.update(service.load_one(identifier), fields)
+    return JsonApi.resource(
+        request,
+        result,
+        resource_identity=orm.Group.identity_field,
+        resource_type='groups',
+    )
+
+
+@write_router.delete(
+    '/{identifier}',
+    status_code=204,
+    response_class=Response,
+    responses={404: {'model': errors.NonExistentError, 'description': 'Group not found'}},
+)
+@with_dbenv()
+def delete_group(identifier: EntityIdentifier) -> Response:
+    """Delete a group without deleting its nodes."""
+    service.delete(service.load_one(identifier))
+    return Response(status_code=204)

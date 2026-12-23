@@ -25,5 +25,9 @@ class ComputerConflict(Exception):
     """A computer operation conflicts with existing AiiDA data."""
 
 
+class GroupConflict(Exception):
+    """A group operation conflicts with existing AiiDA data."""
+
+
 class ProfileUnavailable(Exception):
     """Exception raised when a requested profile is not served by the API."""
