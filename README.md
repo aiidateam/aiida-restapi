@@ -24,6 +24,8 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   individual check results and explicit temporary-file cleanup status
 - `/codes/{identifier}/test` (POST) checks an InstalledCode's
   absolute executable path without executing the program
+- `/entry-points/calculations` (GET) lists registered calculation plugin
+  names, without loading the plugins
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
@@ -32,6 +34,12 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
 - Dynamically registered router plugins mounted under `/v0/profiles/{profile_uuid}/plugins/<name>`
+
+## Calculation entry points
+
+`GET /v0/profiles/{profile_uuid}/entry-points/calculations` returns a JSON:API
+collection of unique, sorted `aiida.calculations` entry-point names. It is
+read-only and reports registration, not whether a plugin can be loaded or run.
 
 ## Computer configuration
 

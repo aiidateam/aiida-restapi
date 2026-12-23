@@ -130,7 +130,7 @@ class BaseToplevelLinks(pdt.BaseModel):
     @pdt.model_validator(mode='after')
     def check_additional_keys_are_links(self) -> BaseToplevelLinks:
         for field, value in self:
-            if field not in self.model_fields:
+            if field not in type(self).model_fields:
                 setattr(
                     self,
                     field,
@@ -305,7 +305,7 @@ class Error(pdt.BaseModel):
 
     @pdt.model_validator(mode='after')
     def at_least_one_error_field(self) -> Error:
-        if not any(getattr(self, field) is not None for field in self.model_fields):
+        if not any(getattr(self, field) is not None for field in type(self).model_fields):
             raise ValueError('At least one of the error fields must be provided')
         return self
 
