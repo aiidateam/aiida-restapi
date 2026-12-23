@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from httpx import AsyncClient
 
 from aiida_restapi.models.process import ProcessSubmission
-from aiida_restapi.services.process import ProcessService
+from aiida_restapi.services import process as process_service
 
 
 @pytest.mark.anyio
@@ -136,7 +136,7 @@ def test_process_input_resolution_recurses_into_uuid_references():
         'aiida_restapi.services.process.orm.load_node',
         side_effect=[structure, pseudo],
     ) as load_node:
-        assert ProcessService._resolve_inputs(inputs) == {
+        assert process_service._resolve_inputs(inputs) == {
             'structure': structure,
             'pseudos': {'Si': pseudo},
         }
@@ -279,14 +279,15 @@ async def test_add_process_nested_inputs(async_client: AsyncClient, default_test
     assert response.status_code == 201
 
 
-def test_process_status_exposes_state_and_paused_flag(client: TestClient):
+@pytest.mark.parametrize('identifier_type', ['uuid', 'pk'])
+def test_process_status_exposes_state_and_paused_flag(client: TestClient, identifier_type: str):
     process = orm.WorkChainNode()
     process.set_process_label('ExampleWorkChain')
     process.set_process_state(ProcessState.WAITING)
     process.pause()
     process.store()
 
-    response = client.get(f'/processes/{process.uuid}/status')
+    response = client.get(f'/processes/{getattr(process, identifier_type)}/status')
 
     assert response.status_code == 200, response.text
     status = response.json()['data']['attributes']
@@ -477,7 +478,7 @@ def test_calcjob_output_route_returns_jsonapi_output_chunk(client: TestClient):
     with (
         patch('aiida_restapi.services.process.orm.load_node', return_value=calcjob),
         patch(
-            'aiida_restapi.services.process.ProcessService._read_output_file',
+            'aiida_restapi.services.process._read_output_file',
             return_value=content,
         ),
     ):
@@ -512,7 +513,7 @@ def test_calcjob_output_route_defaults_to_full_output_snapshot(client: TestClien
     with (
         patch('aiida_restapi.services.process.orm.load_node', return_value=calcjob),
         patch(
-            'aiida_restapi.services.process.ProcessService._read_output_file',
+            'aiida_restapi.services.process._read_output_file',
             return_value=content,
         ) as read_output_file,
     ):
@@ -562,7 +563,7 @@ def test_calcjob_output_reader_returns_requested_byte_chunk():
         is_sealed=False,
     )
 
-    content, offset, total_size, complete, reset, available = ProcessService._read_output_file(
+    content, offset, total_size, complete, reset, available = process_service._read_output_file(
         calcjob,
         'pw.out',
         2,
@@ -578,7 +579,7 @@ def test_calcjob_output_reader_returns_requested_byte_chunk():
         True,
     )
 
-    content, offset, total_size, complete, reset, available = ProcessService._read_output_file(
+    content, offset, total_size, complete, reset, available = process_service._read_output_file(
         calcjob,
         'pw.out',
         0,
