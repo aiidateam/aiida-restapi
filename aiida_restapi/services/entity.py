@@ -125,7 +125,7 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
         :param identifier: The identifier of the entity to retrieve the foreign entity for.
         :type identifier: EntityIdentifier
         :param related_type: The related AiiDA ORM entity class to retrieve.
-        :type related_type: type[orm.Entity]
+        :type related_type: ``type[orm.Entity]``
         :return: The related foreign entity.
         :rtype: dict[str, t.Any]
         """
@@ -167,7 +167,7 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
         :param identifier: The identifier of the entity to retrieve the foreign entities for.
         :type identifier: EntityIdentifier
         :param related_type: The related AiiDA ORM entity class to retrieve.
-        :type related_type: type[orm.Entity]
+        :type related_type: ``type[orm.Entity]``
         :param query_params: The query parameters, including filters, sorting, offset, and limit.
         :type query_params: QueryParams
         :return: The paginated results of related foreign entities.
@@ -280,7 +280,7 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
         Exclude fields that may be large.
 
         :param orm_class: The AiiDA ORM entity class to get the projections for.
-        :type orm_class: type[orm.Entity] | None
+        :type orm_class: ``type[orm.Entity] | None``
         :return: The list of projections to use when querying the AiiDA entity.
         :rtype: list[str]
         """

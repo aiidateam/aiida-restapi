@@ -15,10 +15,45 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
 - `/users` (GET/POST), `/users/<id>` (GET), and `/users/default` (GET)
   endpoints; the default User resource includes the UUIDs of Computers enabled
   for that user in JSON:API `meta`, without exposing AuthInfo credentials
+- `/processes` (POST) for process creation, process-scoped status, inputs,
+  outputs, children, paused descendants, and report endpoints
+- CalcJob output snapshots and optional chunked reads from the remote working
+  directory, plus play, pause, and kill process controls
 - `User` `pydantic` model for validation
 - Automatic documentation at `http://127.0.0.1:8000/docs`
 - Full specification at `http://127.0.0.1:8000/openapi.json`
 - Dynamically registered router plugins mounted under `/v0/plugins/<name>`
+
+## Process endpoints
+
+Processes are created by posting an entry point and its inputs to
+`/v0/processes`. Process status and provenance are available under
+`/v0/processes/{uuid}/status`, `/inputs`, `/outputs`, `/children`, `/paused`,
+and `/report`. All these responses use JSON:API documents.
+The `children` collection contains called subprocesses for WorkChains; CalcJobs
+do not have subprocess children.
+
+For WorkChains, `/report` returns `REPORT`-and-higher log entries for the
+workflow and its called WorkChain descendants, matching the default
+`verdi process report` scope. Other processes return their own stored log
+entries.
+
+CalcJob output is read from the live remote working directory when available,
+then from the retrieved repository after retrieval. Omitting `offset` and
+`limit` returns the complete available output snapshot:
+
+```text
+GET /v0/processes/calculations/{uuid}/output
+```
+
+The JSON:API response contains the filename, output text, byte offsets,
+availability, and completion state. Clients that need incremental reads can
+provide `offset` and `limit`; `next_offset` identifies the next byte to request.
+
+Active processes can be controlled with `POST /v0/processes/{uuid}/play`,
+`/pause`, and `/kill`. Killing with `?force=true` bypasses normal wait behavior
+and may leave remote jobs orphaned; clients should require explicit
+confirmation before using it.
 
 ## Installation
 
