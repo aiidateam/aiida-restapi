@@ -27,14 +27,14 @@ from aiida_restapi.jsonapi.models.aiida import (
 from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.query import CollectionQueryParams
 
-from .entity import EntityService
+from .node import NodeService
 
 INPUT_LINK_TYPES = (LinkType.INPUT_CALC, LinkType.INPUT_WORK)
 OUTPUT_LINK_TYPES = (LinkType.CREATE, LinkType.RETURN)
 CALL_LINK_TYPES = (LinkType.CALL_CALC, LinkType.CALL_WORK)
 MAX_OUTPUT_CHUNK_SIZE = 1024 * 1024
 
-_node_service = EntityService[orm.Node, orm.Node.ReadModel](orm.Node)
+_node_service = NodeService()
 
 
 def submit(submission: ProcessSubmission) -> orm.ProcessNode:

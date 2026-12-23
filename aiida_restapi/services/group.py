@@ -12,9 +12,10 @@ from aiida_restapi.common.exceptions import GroupConflict, InvalidRequestError
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.models.group import MutableGroupFields
 from aiida_restapi.services.entity import EntityService
+from aiida_restapi.services.node import NodeService
 from aiida_restapi.services.user import UserService
 
-_node_service = EntityService[orm.Node, orm.Node.ReadModel](orm.Node)
+_node_service = NodeService()
 _user_service = UserService()
 
 

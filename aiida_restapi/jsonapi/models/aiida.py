@@ -51,6 +51,24 @@ NodeResourceDocument = JsonApiResourceDocument[NodeResource]
 NodeCollectionDocument = JsonApiCollectionDocument[NodeResource]
 
 
+class NodeDeletionEntry(pdt.BaseModel):
+    """A node included in a deletion preview."""
+
+    uuid: str
+    pk: int
+    node_type: str
+    label: str
+
+
+class NodeDeletionPreviewAttributes(Attributes):
+    """The complete node deletion cascade for the requested traversal rules."""
+
+    nodes: list[NodeDeletionEntry]
+
+
+NodeDeletionPreviewDocument = JsonApiResourceDocument[Resource[NodeDeletionPreviewAttributes]]
+
+
 class LinkAttributes(Attributes):
     """Link attributes."""
 

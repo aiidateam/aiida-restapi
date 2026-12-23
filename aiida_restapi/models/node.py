@@ -4,11 +4,36 @@ from __future__ import annotations
 
 import typing as t
 from importlib.metadata import EntryPoint
+from uuid import UUID
 
 import pydantic as pdt
 from aiida.common.exceptions import MissingEntryPointError, UnsupportedSchemaError
 from aiida.orm import Node, OrmModel
 from aiida.plugins import get_entry_points
+from typing_extensions import TypedDict
+
+
+@pdt.with_config(pdt.ConfigDict(extra='forbid', strict=True))
+class NodeDeletionRules(TypedDict, total=False):
+    """Optional AiiDA deletion traversal rules that can be changed."""
+
+    create_forward: bool
+    call_calc_forward: bool
+    call_work_forward: bool
+
+
+class NodeDeletionPreview(pdt.BaseModel):
+    """Traversal options for a node deletion preview."""
+
+    model_config = pdt.ConfigDict(extra='forbid')
+
+    traversal_rules: NodeDeletionRules = pdt.Field(default_factory=NodeDeletionRules)
+
+
+class NodeDeletionConfirmation(NodeDeletionPreview):
+    """Confirm the exact node UUIDs returned by a deletion preview."""
+
+    confirmed_uuids: t.Annotated[list[UUID], pdt.Field(min_length=1)]
 
 
 class NodeStatistics(pdt.BaseModel):
