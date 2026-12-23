@@ -33,6 +33,13 @@ class ServerInfo(pdt.BaseModel):
         description='Name of the AiiDA profile loaded by this API instance',
         examples=['default'],
     )
+    profile_uuid: str | None = pdt.Field(
+        default=None,
+        description='UUID of the AiiDA profile loaded by this API instance',
+    )
+    profile_scoped: bool = pdt.Field(
+        description='Whether profile-dependent operations require a profile-scoped path',
+    )
     read_only: bool = pdt.Field(
         description='Whether state-changing REST API routes are disabled',
         examples=[False],

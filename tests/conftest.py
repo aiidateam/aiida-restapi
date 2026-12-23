@@ -27,30 +27,32 @@ pytest_plugins = ['aiida.tools.pytest_fixtures']
 
 
 class PrefixMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app: FastAPI, prefix: str = ''):
+    def __init__(self, app: FastAPI, profile_uuid: str, prefix: str = ''):
         super().__init__(app)
         self.prefix = prefix or API_CONFIG['PREFIX']
+        self.profile_prefix = f'{self.prefix}/profiles/{profile_uuid}'
 
     async def dispatch(self, request: Request, call_next):
         if not request.url.path.startswith(self.prefix):
-            request.scope['path'] = self.prefix + request.url.path
+            prefix = self.prefix if request.url.path.startswith('/server/') else self.profile_prefix
+            request.scope['path'] = prefix + request.url.path
         return await call_next(request)
 
 
 @pytest.fixture(scope='session')
-def app():
+def app(aiida_profile):
     """Return fastapi app."""
     app = create_app()
-    app.add_middleware(PrefixMiddleware)
+    app.add_middleware(PrefixMiddleware, profile_uuid=aiida_profile.uuid)
     yield app
 
 
 @pytest.fixture(scope='function')
-def read_only_app():
+def read_only_app(aiida_profile):
     """Return fastapi app."""
     os.environ['AIIDA_RESTAPI_READ_ONLY'] = '1'
     app = create_app()
-    app.add_middleware(PrefixMiddleware)
+    app.add_middleware(PrefixMiddleware, profile_uuid=aiida_profile.uuid)
     yield app
     os.environ['AIIDA_RESTAPI_READ_ONLY'] = '0'
 

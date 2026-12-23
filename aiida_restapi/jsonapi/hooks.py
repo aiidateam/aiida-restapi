@@ -6,6 +6,8 @@ from aiida import orm
 from aiida.common.exceptions import NotExistent
 from fastapi import Request
 
+from aiida_restapi.profiles import profile_api_path
+
 from .utils import IncludedItemParamsCache
 
 IncludedItemParams = tuple[t.Union[str, int], str, dict[str, t.Any], dict[str, t.Any]]
@@ -175,7 +177,7 @@ class ResourceHook(BaseHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, str | dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         return {
             'self': f'{api_path}/{resource_type}/{url_id}',
         }
@@ -189,7 +191,7 @@ class ResourceHook(BaseHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         return {
             'collection': {
                 'links': {
@@ -229,7 +231,7 @@ class ComputerHook(EntityHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         extra = {
             'metadata': {
                 'links': {
@@ -262,7 +264,7 @@ class GroupHook(EntityHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         extra = {
             'user': {
                 'links': {
@@ -309,7 +311,7 @@ class NodeHook(EntityHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         extra = {
             'user': {
                 'links': {
@@ -398,7 +400,7 @@ class LinkHook(BaseHook):
         resource_type: str,
         url_id: str,
     ) -> dict[str, dict[str, t.Any]]:
-        api_path = request.app.state.api_path
+        api_path = profile_api_path(request)
         extra = {}
         if source := foreign_fields.get('source', None):
             extra['source'] = {

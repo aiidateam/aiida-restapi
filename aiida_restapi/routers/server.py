@@ -31,6 +31,8 @@ async def get_server_info(request: Request) -> dict[str, str | bool | None]:
         'api_prefix': API_CONFIG['PREFIX'],
         'aiida_version': aiida_version,
         'profile_name': profile.name if profile is not None else None,
+        'profile_uuid': profile.uuid if profile is not None else None,
+        'profile_scoped': True,
         'read_only': request.app.state.api_config.read_only,
     }
 

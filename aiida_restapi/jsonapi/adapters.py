@@ -9,7 +9,7 @@ from aiida import orm
 from starlette.requests import Request
 
 from aiida_restapi.common.results import PaginatedResults
-from aiida_restapi.config import API_CONFIG
+from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.query import CollectionQueryParams
 
 from . import hooks
@@ -376,7 +376,7 @@ class JsonApiAdapter:
         :return: The JSON:API resource object.
         :rtype: dict[str, t.Any]
         """
-        root = f'{request.scope["root_path"]}{API_CONFIG["PREFIX"]}/{parent_type}'
+        root = f'{profile_api_path(request)}/{parent_type}'
 
         pid = str(pid)  # ensure pid is a string for URL construction
 

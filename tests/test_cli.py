@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -17,10 +18,14 @@ from aiida_restapi.config import load_config
         (['--host', '0.0.0.0', '--port', '8123'], 'http://127.0.0.1:8123/v0'),
         (['--host', '::1'], 'http://[::1]:8000/v0'),
         (['--port', '0'], '127.0.0.1 (port assigned on startup; API path: /v0)'),
-        (['--root-path', '/proxy'], '127.0.0.1:8000 (API path behind proxy: /proxy/v0)'),
+        (['--root-path', '/proxy'], 'http://127.0.0.1:8000/v0 (proxied on /proxy)'),
+        (
+            ['--root-path', '/proxy', '--port', '0'],
+            '127.0.0.1 (port assigned on startup; API path: /v0) (proxied on /proxy)',
+        ),
     ],
 )
-def test_start_reports_api_location(options, expected):
+def test_start_reports_api_location(options, expected, aiida_profile):
     env = os.environ.copy()
     for key in ('AIIDA_RESTAPI_CONFIG', 'AIIDA_RESTAPI_PROFILE', 'AIIDA_RESTAPI_ROOT_PATH', 'AIIDA_RESTAPI_READ_ONLY'):
         env.pop(key, None)
@@ -40,7 +45,7 @@ def test_start_reports_api_location(options, expected):
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr.strip() == f'INFO:     Starting REST API (read_only=False, watch=False) on {expected}'
+    assert result.stderr.strip() == f'INFO:     Serving `{aiida_profile.name}` profile (read-write) on {expected}'
 
 
 def test_start_accepts_explicit_profile(monkeypatch):
@@ -52,8 +57,9 @@ def test_start_accepts_explicit_profile(monkeypatch):
 
     def load_profile(profile):
         loaded_profiles.append(profile)
+        return SimpleNamespace(name=profile)
 
-    monkeypatch.setattr('aiida.load_profile', load_profile)
+    monkeypatch.setattr('aiida_restapi.cli.main.load_profile', load_profile)
 
     def run_server(*args, **kwargs):
         worker_configs.append((load_config(), kwargs))
@@ -63,11 +69,12 @@ def test_start_accepts_explicit_profile(monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert loaded_profiles == ['production']
+    assert 'Serving `production` profile (read-write)' in result.stderr
     assert worker_configs[0][0].profile == 'production'
     assert worker_configs[0][1]['port'] == 8123
 
 
-def test_cli_overrides_file_and_environment_for_worker(tmp_path, monkeypatch):
+def test_cli_overrides_file_and_environment_for_worker(tmp_path, monkeypatch, aiida_profile):
     config_file = tmp_path / 'config.json'
     config_file.write_text(json.dumps({'root_path': '/file', 'read_only': True}), encoding='utf8')
     monkeypatch.setenv('AIIDA_RESTAPI_CONFIG', str(config_file))
@@ -87,7 +94,11 @@ def test_cli_overrides_file_and_environment_for_worker(tmp_path, monkeypatch):
     worker_config, uvicorn_options = worker_configs[0]
     assert worker_config.root_path == uvicorn_options['root_path'] == '/cli'
     assert worker_config.read_only is False
+    assert worker_config.profile == aiida_profile.name
     assert uvicorn_options['reload'] is True
+    assert f'Serving `{aiida_profile.name}` profile (read-write) on http://127.0.0.1:8000/v0 (proxied on /cli)' in (
+        result.stderr
+    )
 
 
 def test_cli_uses_file_settings_when_options_are_omitted(tmp_path, monkeypatch):
@@ -101,7 +112,12 @@ def test_cli_uses_file_settings_when_options_are_omitted(tmp_path, monkeypatch):
         monkeypatch.delenv(key)
     loaded_profiles = []
     worker_configs = []
-    monkeypatch.setattr('aiida.load_profile', loaded_profiles.append)
+
+    def load_profile(profile):
+        loaded_profiles.append(profile)
+        return SimpleNamespace(name=profile)
+
+    monkeypatch.setattr('aiida_restapi.cli.main.load_profile', load_profile)
 
     def run_server(*args, **kwargs):
         worker_configs.append((load_config(), kwargs))
@@ -110,6 +126,7 @@ def test_cli_uses_file_settings_when_options_are_omitted(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli, ['start'])
 
     assert result.exit_code == 0, result.output
+    assert 'Serving `file-profile` profile (read-only) on http://127.0.0.1:8000/v0 (proxied on /file)' in result.stderr
     worker_config, uvicorn_options = worker_configs[0]
     assert loaded_profiles == ['file-profile']
     assert worker_config.profile == 'file-profile'

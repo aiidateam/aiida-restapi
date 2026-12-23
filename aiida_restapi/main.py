@@ -4,11 +4,14 @@ import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
 from json import JSONDecodeError
+from uuid import UUID
 
 import pydantic as pdt
+from aiida import load_profile
 from aiida.common import exceptions as aiida_exceptions
 from aiida.engine.daemon.client import DaemonException
-from fastapi import APIRouter, FastAPI, Request
+from aiida.manage import get_manager
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi import exceptions as fastapi_exceptions
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -20,12 +23,14 @@ from aiida_restapi.common.types import RequestValidationErrorHandler
 from aiida_restapi.config import API_CONFIG, load_config
 from aiida_restapi.jsonapi.errors import jsonapi_error
 from aiida_restapi.plugins import PluginRouter
+from aiida_restapi.profiles import require_profile
 from aiida_restapi.routers import (
     computers,
     daemon,
     groups,
     nodes,
     processes,
+    profiles,
     querybuilder,
     server,
     tests,
@@ -63,12 +68,16 @@ def create_app() -> FastAPI:
     """
 
     config = load_config()
-    if config.profile is not None:
-        from aiida import load_profile
 
-        load_profile(config.profile)
+    profile = load_profile(config.profile)
+    profile_uuid = UUID(profile.uuid)
+
+    # Fail at startup if profile storage is unavailable or incompatible.
+    get_manager().get_profile_storage()
 
     app = FastAPI()
+    app.state.profile_name = profile.name
+    app.state.profile_uuid = profile_uuid
     app.state.api_config = config
     app.state.api_path = f'{config.root_path}{API_CONFIG["PREFIX"]}'
 
@@ -98,27 +107,34 @@ def create_app() -> FastAPI:
         redirect_to_endpoints,
     )
 
+    api_router.include_router(server.read_router)
+    api_router.include_router(profiles.read_router)
+    profile_router = APIRouter(prefix='/profiles/{profile_uuid}', dependencies=[Depends(require_profile)])
+
     request_validation_error_handlers: list[RequestValidationErrorHandler] = []
     for module in (server, users, computers, groups, nodes, querybuilder, processes, daemon, tests):
         if hasattr(module, 'handle_request_validation_errors'):
             request_validation_error_handlers.append(module.handle_request_validation_errors)
+        if module is server:
+            continue
         if read_router := getattr(module, 'read_router', None):
-            api_router.include_router(read_router)
+            profile_router.include_router(read_router)
         if not config.read_only and (write_router := getattr(module, 'write_router', None)):
-            api_router.include_router(write_router)
+            profile_router.include_router(write_router)
 
     for plugin_name, plugin in _plugin_routers():
         if plugin.read_router is not None:
-            api_router.include_router(
+            profile_router.include_router(
                 plugin.read_router,
                 prefix=f'/plugins/{plugin_name}',
             )
         if not config.read_only and plugin.write_router is not None:
-            api_router.include_router(
+            profile_router.include_router(
                 plugin.write_router,
                 prefix=f'/plugins/{plugin_name}',
             )
 
+    api_router.include_router(profile_router)
     app.include_router(api_router)
 
     app.exception_handlers |= {
@@ -129,6 +145,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.NotExistent: 404,
             FileNotFoundError: 404,
             aiida_exceptions.MultipleObjectsError: 409,
+            restapi_exceptions.ProfileUnavailable: 409,
             aiida_exceptions.ValidationError: 422,
             pdt.ValidationError: 422,
             fastapi_exceptions.ValidationException: 422,

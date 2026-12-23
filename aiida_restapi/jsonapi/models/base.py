@@ -7,6 +7,9 @@ import typing as t
 
 import pydantic as pdt
 
+# Sphinx resolves generated generic bases by name in this module.
+from pydantic import RootModel
+
 
 class Meta(pdt.BaseModel):
     """Non-standard meta-information that can not be represented as an attribute or relationship."""
@@ -419,7 +422,7 @@ class Relationship(pdt.BaseModel):
         return self
 
 
-class Relationships(pdt.RootModel[dict[str, Relationship]]):
+class Relationships(RootModel[dict[str, Relationship]]):
     """
     Members of the relationships object ("relationships") represent references
     from the resource object in which it's defined to other resource objects.
