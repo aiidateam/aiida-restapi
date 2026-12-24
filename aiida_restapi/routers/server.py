@@ -7,13 +7,15 @@ import warnings
 
 from aiida import __version__ as aiida_version
 from aiida.manage.configuration import get_profile
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.responses import HTMLResponse
 
+from aiida_restapi.common.exceptions import RestartConflict, RestartUnavailable
 from aiida_restapi.config import API_CONFIG
 from aiida_restapi.models.server import ServerEndpoint, ServerInfo
 
 read_router = APIRouter(prefix='/server')
+write_router = APIRouter(prefix='/server')
 
 
 @read_router.get(
@@ -137,6 +139,23 @@ async def get_server_endpoints_table(request: Request) -> HTMLResponse:
         </html>
     """
     )
+
+
+@write_router.post(
+    '/restart',
+    status_code=202,
+    response_class=Response,
+    responses={409: {'description': 'A restart is already pending'}, 503: {'description': 'Restart is unavailable'}},
+)
+async def restart_server(request: Request, background_tasks: BackgroundTasks) -> Response:
+    """Request a CLI-managed restart after sending the response."""
+    controller = getattr(request.app.state, 'restart_controller', None)
+    if controller is None:
+        raise RestartUnavailable('Restart is unavailable for this server host, watch mode, or multiple workers.')
+    if controller.pending:
+        raise RestartConflict('A server restart is already pending.')
+    background_tasks.add_task(controller.shutdown)
+    return Response(status_code=202)
 
 
 def _get_endpoints(request: Request) -> list[dict]:

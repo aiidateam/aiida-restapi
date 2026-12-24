@@ -11,6 +11,7 @@ from aiida.common.exceptions import (
     ProfileConfigurationError,
 )
 
+from aiida_restapi.cli.server import run_server
 from aiida_restapi.config import (
     API_CONFIG,
     PROFILE_ENV_VAR,
@@ -93,12 +94,9 @@ def start(
         location,
     )
 
-    uvicorn.run(
-        'aiida_restapi.main:create_app',
+    run_server(
         root_path=config.root_path,
         host=host,
         port=port,
-        reload=watch,
-        reload_dirs=['aiida_restapi'],
-        factory=True,
+        watch=watch,
     )

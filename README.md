@@ -30,6 +30,7 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   names, without loading the plugins
 - `/server/endpoints` and `/server/endpoints/table` list routes alphabetically
   by group, with ungrouped routes last
+- `/server/restart` requests a restart of a CLI-managed API server
 - `/processes` (POST) for process creation, process-scoped status, inputs,
   outputs, children, paused descendants, and report endpoints
 - CalcJob output snapshots and optional chunked reads from the remote working
@@ -363,6 +364,20 @@ Server information and profile discovery remain unscoped.
 
 The profile UUID is an identity check, not authentication; copied profiles can
 share a UUID.
+
+`POST /v0/server/restart` requests a restart of a server started with
+`aiida-restapi start`. A `202` with an empty body means the request was accepted,
+not that the server is ready. The server drains active requests, then re-executes
+the original command in a fresh Python interpreter, preserving CLI options and
+environment. Clients should wait for the API to become available again; restart
+can fail during startup and active long-lived connections can delay shutdown.
+With `--port 0`, the OS can assign a different port after restart.
+Overlapping requests can be accepted together or receive a JSON:API `409` while
+shutdown is pending. The endpoint is not mounted in read-only mode. External
+ASGI hosts, multiple Uvicorn workers (`WEB_CONCURRENCY` greater than 1), and
+the development-only `--watch` mode return a JSON:API `503`; restart those
+using their host or supervisor instead. As with other write operations,
+deployments must restrict access to this endpoint.
 
 ## Configuration
 
