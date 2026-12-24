@@ -171,6 +171,7 @@ def create_app() -> FastAPI:
             aiida_exceptions.MultipleObjectsError: 409,
             restapi_exceptions.ConfigurationConflict: 409,
             restapi_exceptions.ComputerConflict: 409,
+            restapi_exceptions.CodeConflict: 409,
             restapi_exceptions.GroupConflict: 409,
             restapi_exceptions.NodeDeletionConflict: 409,
             restapi_exceptions.ProfileUnavailable: 409,
