@@ -332,13 +332,19 @@ For example:
 aiida-restapi start --profile production --host 127.0.0.1 --port 8000
 ```
 
-The server information endpoint reports the API and aiida-core versions, the
-API prefix, the loaded profile name and UUID, `profile_scoped`, and whether
-the instance runs in read-only mode:
+The server information endpoint reports an `instance_id`, the API and
+aiida-core versions, the API prefix, the loaded profile name and UUID,
+`profile_scoped`, and whether the instance runs in read-only mode:
 
 ```text
 GET /v0/server/info
 ```
+
+The instance ID is generated when an application instance is created and is
+stable for its lifetime. Responses are marked `Cache-Control: no-store`.
+Different workers or independently created apps have different IDs, so a change
+does not establish a restart when requests can reach multiple instances. The ID
+is not an authentication mechanism.
 
 `GET /v0/profiles` returns a JSON:API collection of profiles served by the API:
 
@@ -371,6 +377,11 @@ not that the server is ready. The server drains active requests, then re-execute
 the original command in a fresh Python interpreter, preserving CLI options and
 environment. Clients should wait for the API to become available again; restart
 can fail during startup and active long-lived connections can delay shutdown.
+For a single-instance CLI server, record `instance_id` before requesting the
+restart and poll server info until it returns a different ID, with a bounded
+timeout. A successful response with the old ID can still come from the draining
+server. Older servers may not provide an ID. A new ID indicates that an app
+instance responds, not that every plugin is healthy.
 With `--port 0`, the OS can assign a different port after restart.
 Overlapping requests can be accepted together or receive a JSON:API `409` while
 shutdown is pending. The endpoint is not mounted in read-only mode. External

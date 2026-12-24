@@ -193,12 +193,14 @@ def test_restart_reloads_installed_router_plugins(tmp_path, aiida_profile):
         try:
             with httpx.Client(timeout=1.0, trust_env=False) as client:
 
-                def wait_for_status(url, expected_status):
+                def wait_for_status(url, expected_status, previous_instance_id=None):
                     deadline = time.monotonic() + 30
                     while time.monotonic() < deadline and process.poll() is None:
                         try:
                             response = client.get(url)
-                            if response.status_code == expected_status:
+                            if response.status_code == expected_status and (
+                                previous_instance_id is None or response.json()['instance_id'] != previous_instance_id
+                            ):
                                 return response
                         except httpx.TransportError:
                             pass
@@ -206,7 +208,8 @@ def test_restart_reloads_installed_router_plugins(tmp_path, aiida_profile):
                     log.flush()
                     pytest.fail(f'Server did not become ready: {logfile.read_text(encoding="utf8")}')
 
-                wait_for_status(f'{base_url}/v0/server/info', 200)
+                info_url = f'{base_url}/v0/server/info'
+                instance_id = wait_for_status(info_url, 200).json()['instance_id']
                 assert client.get(plugin_url).status_code == 404
 
                 (tmp_path / 'restart_test_plugin.py').write_text(
@@ -228,6 +231,8 @@ def test_restart_reloads_installed_router_plugins(tmp_path, aiida_profile):
                 response = client.post(f'{base_url}/v0/server/restart')
                 assert response.status_code == 202
                 assert response.content == b''
+                new_instance_id = wait_for_status(info_url, 200, instance_id).json()['instance_id']
+                assert client.get(info_url).json()['instance_id'] == new_instance_id
                 assert wait_for_status(plugin_url, 200).json() == {'loaded': True}
         finally:
             if process.poll() is None:

@@ -22,11 +22,13 @@ write_router = APIRouter(prefix='/server')
     '/info',
     response_model=ServerInfo,
 )
-async def get_server_info(request: Request) -> dict[str, str | bool | None]:
+async def get_server_info(request: Request, response: Response) -> dict[str, str | bool | None]:
     """Get the API version information."""
     api_version = API_CONFIG['VERSION'].split('.')
     profile = get_profile()
+    response.headers['Cache-Control'] = 'no-store'
     return {
+        'instance_id': request.app.state.instance_id,
         'api_major_version': api_version[0],
         'api_minor_version': api_version[1],
         'api_revision_version': api_version[2],

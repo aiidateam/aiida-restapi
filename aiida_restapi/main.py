@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
 from json import JSONDecodeError
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pydantic as pdt
 from aiida import load_profile
@@ -82,6 +82,7 @@ def create_app() -> FastAPI:
     get_manager().get_profile_storage()
 
     app = FastAPI()
+    app.state.instance_id = str(uuid4())
     app.state.profile_name = profile.name
     app.state.profile_uuid = profile_uuid
     app.state.api_config = config

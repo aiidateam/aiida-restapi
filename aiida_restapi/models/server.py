@@ -8,6 +8,9 @@ import pydantic as pdt
 class ServerInfo(pdt.BaseModel):
     """API version information."""
 
+    instance_id: str = pdt.Field(
+        description='Identifier generated for each application instance',
+    )
     api_major_version: str = pdt.Field(
         description='Major version of the API',
         examples=['0'],
