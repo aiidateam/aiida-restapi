@@ -10,14 +10,15 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from aiida_restapi import query
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
+from aiida_restapi.common.session import StorageSessionRoute
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.aiida import UserCollectionDocument, UserResourceDocument
 from aiida_restapi.services.user import UserService
 
 metadata_router = APIRouter(prefix='/users')
-read_router = APIRouter(prefix='/users')
-write_router = APIRouter(prefix='/users')
+read_router = APIRouter(prefix='/users', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/users', route_class=StorageSessionRoute)
 
 service = UserService()
 
@@ -62,7 +63,7 @@ async def get_user_projections() -> list[str]:
     },
 )
 @with_dbenv()
-async def get_users(
+def get_users(
     request: Request,
     query_params: t.Annotated[
         query.CollectionQueryParams,
@@ -90,7 +91,7 @@ async def get_users(
     },
 )
 @with_dbenv()
-async def get_default_user(request: Request) -> dict[str, t.Any]:
+def get_default_user(request: Request) -> dict[str, t.Any]:
     """Get the default User for the active AiiDA profile."""
     user = service.load_default_user()
     available_computers = (
@@ -139,7 +140,7 @@ async def get_default_user(request: Request) -> dict[str, t.Any]:
     },
 )
 @with_dbenv()
-async def get_user(
+def get_user(
     request: Request,
     identifier: int,
     query_params: t.Annotated[
@@ -172,7 +173,7 @@ async def get_user(
     },
 )
 @with_dbenv()
-async def create_user(
+def create_user(
     request: Request,
     user_model: orm.User.WriteModel,
 ) -> dict[str, t.Any]:

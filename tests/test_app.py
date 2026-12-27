@@ -98,6 +98,15 @@ def test_app_loads_configured_profile(tmp_path, monkeypatch, aiida_profile):
     assert loaded_profiles == ['selected']
 
 
+def test_warns_when_storage_session_cleanup_is_unsupported(monkeypatch, aiida_profile, caplog):
+    manager = SimpleNamespace(get_profile_storage=object)
+    monkeypatch.setattr('aiida_restapi.main.get_manager', lambda: manager)
+
+    create_app()
+
+    assert 'does not support REST session cleanup' in caplog.text
+
+
 def test_root_path_in_server_and_jsonapi_links(monkeypatch, aiida_profile):
     monkeypatch.setenv('AIIDA_RESTAPI_ROOT_PATH', '/proxy')
     application = create_app()

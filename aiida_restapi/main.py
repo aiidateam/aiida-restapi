@@ -1,5 +1,6 @@
 """Declaration of FastAPI application."""
 
+import logging
 import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
@@ -11,6 +12,7 @@ from aiida import load_profile
 from aiida.common import exceptions as aiida_exceptions
 from aiida.engine.daemon.client import DaemonException
 from aiida.manage import get_manager
+from aiida.storage.psql_dos.backend import PsqlDosBackend
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi import exceptions as fastapi_exceptions
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,6 +47,7 @@ from aiida_restapi.services.diagnostics import ResourceDiagnosticsBusyError
 
 PLUGIN_ROUTER_ENTRY_POINT_GROUP = 'aiida.server.routers'
 PLUGIN_NAME_PATTERN = re.compile(r'[A-Za-z0-9_-]+\Z')
+LOGGER = logging.getLogger(__name__)
 
 
 def _plugin_routers() -> Iterator[tuple[str, PluginRouter]]:
@@ -79,7 +82,13 @@ def create_app() -> FastAPI:
     profile_uuid = UUID(profile.uuid)
 
     # Fail at startup if profile storage is unavailable or incompatible.
-    get_manager().get_profile_storage()
+    storage = get_manager().get_profile_storage()
+    if not isinstance(storage, PsqlDosBackend):
+        LOGGER.warning(
+            'Storage backend %s does not support REST session cleanup; '
+            'connection and transaction ownership are not managed by the API.',
+            type(storage).__name__,
+        )
 
     app = FastAPI()
     app.state.instance_id = str(uuid4())

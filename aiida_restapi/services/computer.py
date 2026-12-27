@@ -18,6 +18,7 @@ from aiida_restapi.common.exceptions import (
     ConfigurationConflict,
     InvalidRequestError,
 )
+from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.models.computer import (
     DuplicateComputerFields,
     MutableComputerFields,
@@ -209,6 +210,18 @@ class ComputerService(EntityService[orm.Computer, orm.Computer.ReadModel]):
 
         authinfo = computer.configure(user=user, **params)
         return {'configured': True, 'enabled': authinfo.enabled}
+
+    def prepare_diagnostics(self, identifier: EntityIdentifier) -> str:
+        """Validate a Computer for diagnostics and return its UUID.
+
+        :param identifier: Computer UUID or PK.
+        :return: UUID for the diagnostic worker.
+        :raises InvalidRequestError: If the Computer cannot be tested.
+        :raises NotExistent: If the Computer or its configuration does not exist.
+        """
+        computer = self.load_one(identifier)
+        self.validate_computer_for_testing(computer)
+        return computer.uuid
 
     def validate_computer_for_testing(self, computer: orm.Computer) -> tuple[orm.AuthInfo, dict[str, t.Any]]:
         """Validate a snapshot of the authentication options before opening a transport.

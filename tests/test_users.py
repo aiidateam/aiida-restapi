@@ -4,8 +4,23 @@ from __future__ import annotations
 
 import pytest
 from aiida import orm
+from aiida.manage import get_manager
 from fastapi.testclient import TestClient
 from httpx import AsyncClient
+
+
+@pytest.mark.anyio
+async def test_user_lookup_releases_storage_connection(async_client: AsyncClient):
+    """A user lookup must not retain an event-loop or worker-thread connection."""
+    session = get_manager().get_profile_storage().get_session()
+    pool = session.get_bind().pool
+    session.close()
+    try:
+        response = await async_client.get('/users/default')
+        assert response.status_code == 200
+        assert pool.checkedout() == 0
+    finally:
+        session.close()
 
 
 def test_get_user_schema(client: TestClient):

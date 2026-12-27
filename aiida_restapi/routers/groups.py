@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 from aiida_restapi import query
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
+from aiida_restapi.common.session import StorageSessionRoute
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
@@ -31,8 +32,8 @@ from aiida_restapi.models.group import (
 from aiida_restapi.services.group import GroupService
 
 metadata_router = APIRouter(prefix='/groups')
-read_router = APIRouter(prefix='/groups')
-write_router = APIRouter(prefix='/groups')
+read_router = APIRouter(prefix='/groups', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/groups', route_class=StorageSessionRoute)
 
 service = GroupService()
 
@@ -77,7 +78,7 @@ async def get_group_projections() -> list[str]:
     },
 )
 @with_dbenv()
-async def get_groups(
+def get_groups(
     request: Request,
     query_params: t.Annotated[
         query.CollectionQueryParams,
@@ -107,7 +108,7 @@ async def get_groups(
     },
 )
 @with_dbenv()
-async def get_group(
+def get_group(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -138,7 +139,7 @@ async def get_group(
     },
 )
 @with_dbenv()
-async def get_group_user(
+def get_group_user(
     request: Request,
     identifier: EntityIdentifier,
 ) -> dict[str, t.Any]:
@@ -167,7 +168,7 @@ async def get_group_user(
     },
 )
 @with_dbenv()
-async def get_group_nodes(
+def get_group_nodes(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -201,7 +202,7 @@ async def get_group_nodes(
     },
 )
 @with_dbenv()
-async def get_group_extras(
+def get_group_extras(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -357,7 +358,7 @@ def copy_group(
     },
 )
 @with_dbenv()
-async def create_group(
+def create_group(
     request: Request,
     group_model: orm.Group.WriteModel,
 ) -> dict[str, t.Any]:

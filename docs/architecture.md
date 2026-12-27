@@ -81,6 +81,29 @@ formats, and calculation entry points. They do not change the startup
 requirement for a loaded profile or the profile-scoping of plugin routes.
 The [roadmap](roadmap.md) records the deferred multi-profile work.
 
+## Session ownership
+
+For PostgreSQL DOS and SQLite DOS storage, each participating synchronous
+operation owns and closes its worker thread's AiiDA session, including on
+failure. `StorageSessionRoute` supplies this boundary to synchronous endpoints;
+async endpoints use `run_in_storage_thread` for complete synchronous ORM
+operations and must not carry ORM objects or sessions across an `await`.
+Nested boundaries on the same worker share the outer boundary.
+
+As a temporary workaround for AiiDA's shared cached default-user ORM object,
+these operations serialize inside each API process and reset that cache at
+their boundaries. Long ORM operations therefore delay other participating
+operations. The lock does not coordinate separate processes or ORM work
+outside these boundaries. Plugin dependencies, WebSockets, background tasks,
+and streaming generators must independently use a short synchronous
+`storage_session` boundary; wrapping the endpoint alone does not cover them.
+Plugin code must not access the same backend outside these boundaries.
+
+Other storage backends do not have a general session-cleanup interface;
+the server warns at startup and does not claim their sessions are managed.
+The [known issues](issues.md#aiida-session-and-default-user-workarounds)
+record the AiiDA changes needed to revisit this design.
+
 ## Validation
 
 Run the configured Python test suite, tox matrix, and pre-commit hooks as

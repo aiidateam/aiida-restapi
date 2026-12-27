@@ -5,13 +5,51 @@ from __future__ import annotations
 import pytest
 import yaml
 from aiida import orm
+from aiida.manage import get_manager
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
+from aiida_restapi.routers.computers import handle_request_validation_errors
 from aiida_restapi.services import diagnostics
 from aiida_restapi.services.computer import ComputerService
 from aiida_restapi.services.user import UserService
 
 computer_test = ComputerService()
+
+
+def test_validation_error_handler_ignores_request_without_route():
+    request = Request({'type': 'http', 'headers': []})
+
+    assert handle_request_validation_errors(request, RequestValidationError([])) is None
+
+
+@pytest.mark.anyio
+async def test_computer_diagnostics_releases_session_before_await(async_client: AsyncClient, monkeypatch):
+    computer = orm.Computer(
+        label='diagnostic-session',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    computer.configure()
+    identifier = computer.uuid
+    session = get_manager().get_profile_storage().get_session()
+    pool = session.get_bind().pool
+    session.close()
+
+    async def diagnostics_without_connection(*_args):
+        assert pool.checkedout() == 0
+        return {'status': 'completed', 'checks': [], 'cleanup': 'not_needed'}
+
+    monkeypatch.setattr(diagnostics, 'run_diagnostics', diagnostics_without_connection)
+    try:
+        response = await async_client.post(f'/computers/{identifier}/test')
+        assert response.status_code == 200
+        assert pool.checkedout() == 0
+    finally:
+        session.close()
 
 
 def test_computer_test_runs_local_checks_and_cleans_up(client: TestClient, tmp_path):

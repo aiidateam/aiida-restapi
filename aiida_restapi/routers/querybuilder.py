@@ -11,12 +11,13 @@ from fastapi import APIRouter, Query, Request
 
 from aiida_restapi.common.exceptions import QueryBuilderException
 from aiida_restapi.common.responses import JsonApiResponse
+from aiida_restapi.common.session import StorageSessionRoute
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
 from aiida_restapi.jsonapi.models.base import JsonApiResourceDocument
 from aiida_restapi.models.querybuilder import QueryBuilderDict
 
-read_router = APIRouter(prefix='/querybuilder')
+read_router = APIRouter(prefix='/querybuilder', route_class=StorageSessionRoute)
 
 _DATETIME_FILTER_FIELDS = {'ctime', 'mtime', 'time'}
 
@@ -64,7 +65,7 @@ def normalize_datetime_filters(filters: dict[str, dict[str, t.Any]] | None) -> d
     },
 )
 @with_dbenv()
-async def query_builder(
+def query_builder(
     request: Request,
     query: QueryBuilderDict,
     full: t.Annotated[
