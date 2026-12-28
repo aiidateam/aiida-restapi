@@ -63,6 +63,15 @@ and environment variables can override the file for the applicable settings.
 Plugin packages must be installed in the same Python environment as the REST
 API process.
 
+The CLI-owned server can accept a restart request, drain requests, and replace
+its interpreter so newly installed router plugins are discovered. An accepted
+request is not a readiness guarantee. External ASGI hosts, multi-worker
+supervisors, and the development reloader retain ownership of their own
+lifecycles; the API cannot restart them. Read-only mode does not mount the
+restart route. Server information exposes an application-instance ID for
+detecting a new single-instance server; it is not a multi-worker generation ID
+or an authentication mechanism.
+
 `/v0/profiles` lists the currently served profile as a JSON:API collection.
 All profile-dependent routes validate their UUID against the loaded profile before execution.
 This is a context guard, not authentication or authorization.

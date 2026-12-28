@@ -35,3 +35,11 @@ class NodeDeletionConflict(Exception):
 
 class ProfileUnavailable(Exception):
     """Exception raised when a requested profile is not served by the API."""
+
+
+class RestartUnavailable(Exception):
+    """The ASGI host does not provide a restart capability."""
+
+
+class RestartConflict(Exception):
+    """A server restart has already been requested."""

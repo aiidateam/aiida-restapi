@@ -4,6 +4,7 @@ import json
 from io import BytesIO
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from aiida import orm
 from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
@@ -33,6 +34,50 @@ def test_read_only_config_is_fixed_when_app_starts(tmp_path, monkeypatch, aiida_
     with TestClient(application) as client:
         assert client.get('/v0/server/info').json()['read_only'] is True
         assert client.post(f'/v0/profiles/{aiida_profile.uuid}/computers/', json={'name': 'new'}).status_code == 405
+
+
+def test_restart_is_unavailable_without_cli_owner(monkeypatch, aiida_profile):
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '0')
+    with TestClient(create_app()) as client:
+        response = client.post('/v0/server/restart')
+        assert response.status_code == 503
+        assert response.headers['content-type'].startswith('application/vnd.api+json')
+        assert response.json()['errors'][0]['title'] == 'RestartUnavailable'
+
+
+def test_restart_is_not_mounted_read_only(monkeypatch, aiida_profile):
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '1')
+    with TestClient(create_app()) as client:
+        assert client.post('/v0/server/restart').status_code == 404
+
+
+@pytest.mark.anyio
+async def test_restart_is_accepted_once_and_scheduled_after_response(monkeypatch, aiida_profile):
+    from aiida_restapi.cli.server import RestartController
+
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '0')
+    application = create_app()
+    server = SimpleNamespace(should_exit=False)
+    application.state.restart_controller = RestartController(server)
+    shutdown_at_response = []
+
+    async def observing_app(scope, receive, send):
+        async def observe(message):
+            await send(message)
+            if message['type'] == 'http.response.body' and not message.get('more_body', False):
+                shutdown_at_response.append(server.should_exit)
+
+        await application(scope, receive, observe)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=observing_app), base_url='http://test') as client:
+        response = await client.post('/v0/server/restart')
+        assert response.status_code == 202
+        assert response.content == b''
+        assert shutdown_at_response == [False]
+        assert server.should_exit is True
+        response = await client.post('/v0/server/restart')
+        assert response.status_code == 409
+        assert response.json()['errors'][0]['title'] == 'RestartConflict'
 
 
 def test_app_loads_configured_profile(tmp_path, monkeypatch, aiida_profile):

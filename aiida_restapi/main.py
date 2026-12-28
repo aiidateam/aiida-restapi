@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
 from json import JSONDecodeError
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pydantic as pdt
 from aiida import load_profile
@@ -82,6 +82,7 @@ def create_app() -> FastAPI:
     get_manager().get_profile_storage()
 
     app = FastAPI()
+    app.state.instance_id = str(uuid4())
     app.state.profile_name = profile.name
     app.state.profile_uuid = profile_uuid
     app.state.api_config = config
@@ -114,6 +115,8 @@ def create_app() -> FastAPI:
     )
 
     api_router.include_router(server.read_router)
+    if not config.read_only:
+        api_router.include_router(server.write_router)
     api_router.include_router(profiles.read_router)
     profile_router = APIRouter(prefix='/profiles/{profile_uuid}', dependencies=[Depends(require_profile)])
 
@@ -171,6 +174,7 @@ def create_app() -> FastAPI:
             restapi_exceptions.GroupConflict: 409,
             restapi_exceptions.NodeDeletionConflict: 409,
             restapi_exceptions.ProfileUnavailable: 409,
+            restapi_exceptions.RestartConflict: 409,
             aiida_exceptions.ValidationError: 422,
             pdt.ValidationError: 422,
             fastapi_exceptions.ValidationException: 422,
@@ -188,6 +192,7 @@ def create_app() -> FastAPI:
             restapi_exceptions.JsonApiException: 500,
             DaemonException: 500,
             ResourceDiagnosticsBusyError: 503,
+            restapi_exceptions.RestartUnavailable: 503,
             Exception: 500,
         }.items()
     }

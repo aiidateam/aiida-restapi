@@ -1,6 +1,7 @@
 # test the server router
 
 import warnings
+from uuid import UUID
 
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
@@ -26,6 +27,17 @@ def test_get_server_info_without_loaded_profile(client: TestClient, monkeypatch)
     assert response.status_code == 200
     assert response.json()['profile_name'] is None
     assert response.json()['profile_uuid'] is None
+
+
+def test_server_instance_id_is_stable_and_distinct_per_app(aiida_profile, monkeypatch):
+    monkeypatch.setenv('AIIDA_RESTAPI_READ_ONLY', '1')
+    with TestClient(create_app()) as first, TestClient(create_app()) as second:
+        response = first.get('/v0/server/info')
+        instance_id = response.json()['instance_id']
+        assert str(UUID(instance_id)) == instance_id
+        assert response.headers['cache-control'] == 'no-store'
+        assert first.get('/v0/server/info').json()['instance_id'] == instance_id
+        assert second.get('/v0/server/info').json()['instance_id'] != instance_id
 
 
 def test_calculation_entry_points_are_available_in_read_only_mode(read_only_app, monkeypatch):
