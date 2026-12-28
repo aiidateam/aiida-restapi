@@ -91,8 +91,6 @@ Membership requests fail with 404 if any explicitly identified node or group
 does not exist. Operations that modify membership are unavailable in read-only
 mode. As in the CLI, callers should coordinate concurrent changes to the same
 groups; the returned membership details reflect the operation's own selection.
-Failed writes can leave a SQLite storage lock due to the known
-[request transaction cleanup issue](docs/issues.md#request-transaction-cleanup).
 Group dumps are deferred pending the
 [AiiDA dump path containment fix](docs/issues.md#dump-paths-can-escape-the-output-directory).
 
@@ -491,6 +489,16 @@ are mounted at `/v0/profiles/{profile_uuid}/plugins/aiidalab_qe/` and appear in 
 In read-only mode, only `read_router` is mounted, including any read-only POST
 routes; `write_router` is omitted. Plugin routes must follow the API's response
 conventions and document their side effects.
+
+ORM-using plugin endpoints must use `StorageSessionRoute` (or subclass it).
+For async endpoints, execute each complete synchronous ORM operation with
+`run_in_storage_thread`, returning detached plain data before awaiting other
+work. Dependencies, background tasks, WebSockets and streaming generators
+that access AiiDA must manage their own short synchronous `storage_session`
+boundary on the same thread. Do not retain ORM objects across boundaries or
+await while holding one. These boundaries serialize ORM operations per API
+process as a temporary AiiDA workaround; see
+[session ownership](docs/architecture.md#session-ownership) for limitations.
 WebSocket routes are also profile-scoped and must be placed in the write router
 when they can change state. Their owning plugin must document the protocol and
 enforce appropriate authorization and origin checks; HTTP JSON:API conventions

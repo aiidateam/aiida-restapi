@@ -37,6 +37,21 @@ def load_code(identifier: EntityIdentifier) -> orm.AbstractCode:
     return node
 
 
+def prepare_diagnostics(identifier: EntityIdentifier) -> str:
+    """Validate an InstalledCode for diagnostics and return its UUID.
+
+    :param identifier: Code UUID or PK.
+    :return: UUID for the diagnostic worker.
+    :raises InvalidRequestError: If the node or its Computer cannot be tested.
+    :raises NotExistent: If the Code or its Computer configuration does not exist.
+    """
+    code = _node_service.load_one(identifier)
+    if not isinstance(code, orm.InstalledCode):
+        raise InvalidRequestError('Only InstalledCodes can be tested.')
+    _computer_service.validate_computer_for_testing(code.computer)
+    return code.uuid
+
+
 def set_hidden(code: orm.AbstractCode, hidden: bool) -> None:
     """Set whether a Code is hidden from the default CLI listing.
 

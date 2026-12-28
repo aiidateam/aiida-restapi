@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 
 from aiida_restapi.common.responses import JsonApiResponse, download_directory, get_file_download_headers
+from aiida_restapi.common.session import StorageSessionRoute, run_in_storage_thread
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import aiida, errors
@@ -26,8 +27,8 @@ from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.query import CollectionQueryParams, collection_query_params
 from aiida_restapi.services import process as service
 
-read_router = APIRouter(prefix='/processes')
-write_router = APIRouter(prefix='/processes')
+read_router = APIRouter(prefix='/processes', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/processes', route_class=StorageSessionRoute)
 
 
 def _status_document(request: Request, process: orm.ProcessNode) -> dict[str, t.Any]:
@@ -62,6 +63,16 @@ def _paused_processes_document(
     }
 
 
+def _submit_process(request: Request, process: ProcessSubmission) -> dict[str, t.Any]:
+    process_node = service.submit(process)
+    return JsonApi.resource(
+        request,
+        process_node.serialize(minimal=True),
+        resource_identity='uuid',
+        resource_type='nodes',
+    )
+
+
 @write_router.post(
     '',
     response_class=JsonApiResponse,
@@ -79,13 +90,7 @@ async def submit_process(
     process: ProcessSubmission,
 ) -> dict[str, t.Any]:
     """Create and submit an AiiDA process."""
-    process_node = service.submit(process)
-    return JsonApi.resource(
-        request,
-        process_node.serialize(minimal=True),
-        resource_identity='uuid',
-        resource_type='nodes',
-    )
+    return await run_in_storage_thread(_submit_process, request, process)
 
 
 @read_router.get(

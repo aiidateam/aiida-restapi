@@ -8,8 +8,8 @@ from aiida.cmdline.utils.decorators import with_dbenv
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
 
-from aiida_restapi.common.exceptions import InvalidRequestError
 from aiida_restapi.common.responses import JsonApiResponse, download_directory, get_file_download_headers
+from aiida_restapi.common.session import StorageSessionRoute, run_in_storage_thread
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import errors
@@ -18,14 +18,9 @@ from aiida_restapi.jsonapi.models.base import JsonApiErrorDocument
 from aiida_restapi.models.code import DuplicateCodeFields
 from aiida_restapi.services import code as code_service
 from aiida_restapi.services import diagnostics
-from aiida_restapi.services.computer import ComputerService
-from aiida_restapi.services.node import NodeService
 
-read_router = APIRouter(prefix='/codes')
-write_router = APIRouter(prefix='/codes')
-
-service = NodeService()
-computer_service = ComputerService()
+read_router = APIRouter(prefix='/codes', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/codes', route_class=StorageSessionRoute)
 
 
 @read_router.get(
@@ -66,12 +61,9 @@ def export_code(
 @with_dbenv()
 async def test_installed_code(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
     """Test whether an InstalledCode's absolute executable path is executable without running it."""
-    code = service.load_one(identifier)
-    if not isinstance(code, orm.InstalledCode):
-        raise InvalidRequestError('Only InstalledCodes can be tested.')
-    computer_service.validate_computer_for_testing(code.computer)
-    attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, code.uuid, 'code')
-    return {'data': {'type': 'installed-code-test', 'id': code.uuid, 'attributes': attributes}}
+    code_uuid = await run_in_storage_thread(code_service.prepare_diagnostics, identifier)
+    attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, code_uuid, 'code')
+    return {'data': {'type': 'installed-code-test', 'id': code_uuid, 'attributes': attributes}}
 
 
 @write_router.post(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import typing as t
@@ -12,6 +13,7 @@ import pytest
 from aiida import orm
 from aiida.common.links import LinkType
 from aiida.engine import ProcessState
+from aiida.manage import get_manager
 from aiida.tools.archive.abstract import get_format
 from fastapi.testclient import TestClient
 from httpx import AsyncClient
@@ -517,6 +519,26 @@ def test_get_node_file_contents(client: TestClient, array_data_node: orm.ArrayDa
     assert isinstance(response.content, bytes)
     array = np.load(io.BytesIO(response.content))
     assert np.array_equal(array, array_data_node.get_array(default))
+
+
+@pytest.mark.anyio
+async def test_concurrent_node_creation_uses_session_local_user(async_client: AsyncClient):
+    """Concurrent requests must not attach the cached default user to multiple sessions."""
+    session = get_manager().get_profile_storage().get_session()
+    pool = session.get_bind().pool
+    session.close()
+    responses = await asyncio.gather(
+        *(
+            async_client.post(
+                '/nodes',
+                json={'node_type': 'data.core.int.Int.', 'attributes': {'value': value}},
+            )
+            for value in range(8)
+        )
+    )
+    assert [response.status_code for response in responses] == [200] * 8
+    assert len({response.json()['data']['id'] for response in responses}) == 8
+    assert pool.checkedout() == 0
 
 
 def test_create_dict(client: TestClient):

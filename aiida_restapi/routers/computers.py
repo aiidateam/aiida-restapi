@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing as t
+from inspect import unwrap
 
 import yaml
 from aiida import orm
@@ -13,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from aiida_restapi import query
 from aiida_restapi.common.exceptions import InvalidRequestError
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse, get_file_download_headers
+from aiida_restapi.common.session import StorageSessionRoute, run_in_storage_thread
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.errors import jsonapi_error
@@ -30,21 +32,25 @@ from aiida_restapi.services import diagnostics
 from aiida_restapi.services.computer import ComputerService
 
 metadata_router = APIRouter(prefix='/computers')
-read_router = APIRouter(prefix='/computers')
-write_router = APIRouter(prefix='/computers')
+read_router = APIRouter(prefix='/computers', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/computers', route_class=StorageSessionRoute)
 
 service = ComputerService()
 
 
 def handle_request_validation_errors(request: Request, exception: RequestValidationError) -> JsonApiResponse | None:
     """Avoid reflecting potentially sensitive computer request values in validation errors."""
-    if getattr(request.scope.get('route'), 'endpoint', None) is configure_computer:
+    endpoint = getattr(request.scope.get('route'), 'endpoint', None)
+    if not callable(endpoint):
+        return None
+    endpoint = unwrap(endpoint)
+    if endpoint is unwrap(configure_computer):
         return jsonapi_error(
             request,
             InvalidRequestError('Invalid Computer configuration request. Check the supported options and types.'),
             422,
         )
-    if getattr(request.scope.get('route'), 'endpoint', None) in (duplicate_computer, update_computer):
+    if endpoint in (unwrap(duplicate_computer), unwrap(update_computer)):
         return jsonapi_error(
             request,
             InvalidRequestError('Invalid Computer request. Check the supported fields and types.'),
@@ -93,7 +99,7 @@ async def get_computer_projections() -> list[str]:
     },
 )
 @with_dbenv()
-async def get_computers(
+def get_computers(
     request: Request,
     query_params: t.Annotated[
         query.CollectionQueryParams,
@@ -123,7 +129,7 @@ async def get_computers(
     },
 )
 @with_dbenv()
-async def get_computer(
+def get_computer(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -157,7 +163,7 @@ async def get_computer(
     },
 )
 @with_dbenv()
-async def get_computer_metadata(
+def get_computer_metadata(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -189,7 +195,7 @@ async def get_computer_metadata(
     },
 )
 @with_dbenv()
-async def get_computer_configuration(identifier: EntityIdentifier) -> dict[str, t.Any]:
+def get_computer_configuration(identifier: EntityIdentifier) -> dict[str, t.Any]:
     """Get non-sensitive Computer configuration status for the default user."""
     computer = service.load_one(identifier)
     return {
@@ -236,10 +242,9 @@ def export_computer_setup(identifier: EntityIdentifier) -> Response:
 @with_dbenv()
 async def test_computer(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
     """Run connection, shell, scheduler, username, and temporary-file transfer checks."""
-    computer = service.load_one(identifier)
-    service.validate_computer_for_testing(computer)
-    attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, computer.uuid, 'computer')
-    return {'data': {'type': 'computer-test', 'id': computer.uuid, 'attributes': attributes}}
+    computer_uuid = await run_in_storage_thread(service.prepare_diagnostics, identifier)
+    attributes = await diagnostics.run_diagnostics(request.app.state.profile_name, computer_uuid, 'computer')
+    return {'data': {'type': 'computer-test', 'id': computer_uuid, 'attributes': attributes}}
 
 
 @write_router.post(
@@ -309,7 +314,7 @@ def duplicate_computer(
     },
 )
 @with_dbenv()
-async def create_computer(
+def create_computer(
     request: Request,
     computer_model: orm.Computer.WriteModel,
 ) -> dict[str, t.Any]:
@@ -362,7 +367,7 @@ def update_computer(
     },
 )
 @with_dbenv()
-async def configure_computer(
+def configure_computer(
     identifier: EntityIdentifier,
     document: ComputerConfigurationInputDocument,
 ) -> dict[str, t.Any]:

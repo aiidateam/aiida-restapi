@@ -24,6 +24,7 @@ from aiida_restapi.common.responses import (
     download_directory,
     get_file_download_headers,
 )
+from aiida_restapi.common.session import StorageSessionRoute
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.errors import jsonapi_error
@@ -40,8 +41,8 @@ from aiida_restapi.profiles import profile_api_path
 from aiida_restapi.services.node import NodeService
 
 metadata_router = APIRouter(prefix='/nodes')
-read_router = APIRouter(prefix='/nodes')
-write_router = APIRouter(prefix='/nodes')
+read_router = APIRouter(prefix='/nodes', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/nodes', route_class=StorageSessionRoute)
 
 service = NodeService()
 
@@ -146,7 +147,7 @@ async def get_node_projections(
     },
 )
 @with_dbenv()
-async def get_nodes_statistics(user: int | None = None) -> dict[str, t.Any]:
+def get_nodes_statistics(user: int | None = None) -> dict[str, t.Any]:
     """Get node statistics."""
 
     from aiida.manage import get_manager
@@ -174,7 +175,7 @@ async def get_nodes_download_formats() -> dict[str, t.Any]:
     },
 )
 @with_dbenv()
-async def get_nodes(
+def get_nodes(
     request: Request,
     query_params: t.Annotated[
         query.CollectionQueryParams,
@@ -222,7 +223,7 @@ async def get_node_types(request: Request) -> list:
     },
 )
 @with_dbenv()
-async def get_node(
+def get_node(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -253,7 +254,7 @@ async def get_node(
     },
 )
 @with_dbenv()
-async def get_node_user(
+def get_node_user(
     request: Request,
     identifier: EntityIdentifier,
 ) -> dict[str, t.Any]:
@@ -279,7 +280,7 @@ async def get_node_user(
     },
 )
 @with_dbenv()
-async def get_node_computer(
+def get_node_computer(
     request: Request,
     identifier: EntityIdentifier,
 ) -> dict[str, t.Any]:
@@ -308,7 +309,7 @@ async def get_node_computer(
     },
 )
 @with_dbenv()
-async def get_node_groups(
+def get_node_groups(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -338,7 +339,7 @@ async def get_node_groups(
     },
 )
 @with_dbenv()
-async def get_node_comments(
+def get_node_comments(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[query.CollectionQueryParams, Depends(query.collection_query_params)],
@@ -369,7 +370,7 @@ async def get_node_comments(
     },
 )
 @with_dbenv()
-async def get_node_attributes(
+def get_node_attributes(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -405,7 +406,7 @@ async def get_node_attributes(
     },
 )
 @with_dbenv()
-async def get_node_extras(
+def get_node_extras(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -438,7 +439,7 @@ async def get_node_extras(
     },
 )
 @with_dbenv()
-async def get_node_links(
+def get_node_links(
     request: Request,
     identifier: EntityIdentifier,
     direction: t.Annotated[
@@ -473,7 +474,7 @@ async def get_node_links(
     },
 )
 @with_dbenv()
-async def get_node_repo_file_metadata(
+def get_node_repo_file_metadata(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[
@@ -509,7 +510,7 @@ def stream_bytes(content: bytes) -> t.Generator[bytes, None, None]:
     },
 )
 @with_dbenv()
-async def get_node_repo_file_contents(
+def get_node_repo_file_contents(
     identifier: EntityIdentifier,
     filename: t.Annotated[
         str | None,
@@ -619,7 +620,7 @@ def preview_node_deletion(
     },
 )
 @with_dbenv()
-async def create_node(
+def create_node(
     request: Request,
     model: t.Annotated[NodeAttributesModelUnion, Body(discriminator='node_type')],
 ) -> dict[str, t.Any]:
@@ -647,7 +648,7 @@ async def create_node(
     },
 )
 @with_dbenv()
-async def create_node_constructor(
+def create_node_constructor(
     request: Request,
     model: t.Annotated[NodeConstructorModelUnion, Body(discriminator='node_type')],
 ) -> dict[str, t.Any]:
@@ -676,7 +677,7 @@ async def create_node_constructor(
     },
 )
 @with_dbenv()
-async def create_node_with_files(
+def create_node_with_files(
     request: Request,
     params: t.Annotated[
         str,
@@ -735,7 +736,7 @@ async def create_node_with_files(
     },
 )
 @with_dbenv()
-async def update_node(
+def update_node(
     request: Request,
     identifier: EntityIdentifier,
     model: orm.Node.MutableNodeFields,

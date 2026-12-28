@@ -191,19 +191,8 @@ def test_move_group_nodes_reports_partial_selection(client: TestClient):
 
 def test_move_all_and_invalid_destination(
     client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
     rollback_sqlite_test_session,
 ):
-    move_nodes = groups.service.move_nodes
-
-    def move_with_cleanup(*args, **kwargs):
-        try:
-            return move_nodes(*args, **kwargs)
-        finally:
-            # Invalid requests can leave SQLite transactions open in request threads.
-            rollback_sqlite_test_session()
-
-    monkeypatch.setattr(groups.service, 'move_nodes', move_with_cleanup)
     source = orm.Group(label='source').store()
     target = orm.Group(label='target').store()
     node = orm.Int(1).store()
@@ -245,6 +234,7 @@ def test_move_rolls_back_when_destination_add_fails(
     def fail_add(self, nodes):
         raise RuntimeError('destination failed')
 
+    add_nodes = orm.Group.add_nodes
     move_nodes = groups.service.move_nodes
 
     def move_with_cleanup(*args, **kwargs):
@@ -255,9 +245,6 @@ def test_move_rolls_back_when_destination_add_fails(
             assert {item.uuid for item in orm.load_group(source_pk).nodes} == {node_uuid}
             assert list(orm.load_group(target_pk).nodes) == []
             raise
-        finally:
-            # AiiDA leaves the outer SQLite transaction open in the request thread on failure.
-            rollback_sqlite_test_session()
 
     monkeypatch.setattr(groups.service, 'move_nodes', move_with_cleanup)
     monkeypatch.setattr(orm.Group, 'add_nodes', fail_add)
@@ -265,6 +252,12 @@ def test_move_rolls_back_when_destination_add_fails(
         client.post(f'/groups/{source.uuid}/nodes/move', json={'target': target.uuid, 'all_nodes': True})
     assert {item.uuid for item in orm.load_group(source.pk).nodes} == {node.uuid}
     assert list(orm.load_group(target.pk).nodes) == []
+    rollback_sqlite_test_session()
+    monkeypatch.setattr(orm.Group, 'add_nodes', add_nodes)
+    monkeypatch.setattr(groups.service, 'move_nodes', move_nodes)
+    response = client.post(f'/groups/{source.uuid}/nodes/move', json={'target': target.uuid, 'all_nodes': True})
+    assert response.status_code == 200, response.text
+    assert response.json()['meta']['moved'] == [node.uuid]
 
 
 def test_copy_group_creates_or_merges_membership(client: TestClient):

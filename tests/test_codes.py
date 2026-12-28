@@ -8,8 +8,10 @@ import pytest
 import yaml
 from aiida import orm
 from aiida.cmdline.commands import cmd_code
+from aiida.manage import get_manager
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from aiida_restapi.services import diagnostics
 
@@ -276,6 +278,27 @@ def test_installed_code_executable_rejects_other_nodes(client: TestClient):
     node = orm.Int(1).store()
     response = client.post(f'/codes/{node.uuid}/test')
     assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_code_diagnostics_releases_session_before_await(async_client: AsyncClient, monkeypatch, installed_code):
+    installed_code.computer.configure()
+    identifier = installed_code.uuid
+    session = get_manager().get_profile_storage().get_session()
+    pool = session.get_bind().pool
+    session.close()
+
+    async def diagnostics_without_connection(*_args):
+        assert pool.checkedout() == 0
+        return {'status': 'passed'}
+
+    monkeypatch.setattr(diagnostics, 'run_diagnostics', diagnostics_without_connection)
+    try:
+        response = await async_client.post(f'/codes/{identifier}/test')
+        assert response.status_code == 200
+        assert pool.checkedout() == 0
+    finally:
+        session.close()
 
 
 def test_installed_code_executable_accepts_proxy_command(client: TestClient, monkeypatch):

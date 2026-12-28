@@ -1,7 +1,10 @@
 """Test the /processes endpoints."""
 
+import asyncio
 import io
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -10,11 +13,119 @@ import pytest
 from aiida import orm
 from aiida.common.links import LinkType
 from aiida.engine import ProcessState
+from aiida.manage import get_manager
 from fastapi.testclient import TestClient
 from httpx import AsyncClient
 
+from aiida_restapi.common.session import storage_session
 from aiida_restapi.models.process import ProcessSubmission
 from aiida_restapi.services import process as process_service
+
+
+def test_storage_operations_serialize_and_isolate_cached_user() -> None:
+    """Concurrent workers must not share an attached cached AiiDA user."""
+    storage = get_manager().get_profile_storage()
+    session = storage.get_session()
+    pool = session.get_bind().pool
+    session.close()
+    entered_first = Event()
+    release_first = Event()
+    attempting_second = Event()
+    entered_second = Event()
+
+    def first():
+        with storage_session():
+            orm.Int(1).store()
+            entered_first.set()
+            assert release_first.wait(timeout=10)
+
+    def second():
+        assert entered_first.wait(timeout=10)
+        attempting_second.set()
+        with storage_session():
+            entered_second.set()
+            orm.Int(2).store()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_result = executor.submit(first)
+        second_result = executor.submit(second)
+        try:
+            assert attempting_second.wait(timeout=10)
+            assert not entered_second.wait(timeout=0.2)
+        finally:
+            release_first.set()
+        first_result.result(timeout=10)
+        second_result.result(timeout=10)
+    assert pool.checkedout() == 0
+
+
+def test_nested_storage_scope_keeps_outer_session_open() -> None:
+    storage = get_manager().get_profile_storage()
+    session = storage.get_session()
+    session.close()
+    with storage_session():
+        node = orm.Int(3).store()
+        with storage_session():
+            assert orm.load_node(node.uuid).value == 3
+        assert node.label == ''
+    assert session.get_bind().pool.checkedout() == 0
+
+
+@pytest.mark.anyio
+async def test_concurrent_process_status_requests_release_connections(async_client: AsyncClient) -> None:
+    """Simultaneous requests must release their worker connections."""
+    process = orm.WorkChainNode().store()
+    identifier = process.uuid
+    storage = get_manager().get_profile_storage()
+    session = storage.get_session()
+    pool = session.get_bind().pool
+    session.close()
+    responses = await asyncio.gather(*(async_client.get(f'/processes/{identifier}/status') for _ in range(16)))
+    assert [response.status_code for response in responses] == [200] * 16
+    assert pool.checkedout() == 0
+
+
+@pytest.mark.anyio
+async def test_failed_process_status_request_releases_connection(async_client: AsyncClient) -> None:
+    """An error raised after a database lookup also releases the worker's connection."""
+    storage = get_manager().get_profile_storage()
+    session = storage.get_session()
+    pool = session.get_bind().pool
+    session.close()
+
+    response = await async_client.get('/processes/999999999/status')
+
+    assert response.status_code == 404
+    assert pool.checkedout() == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('fails', [False, True])
+async def test_submission_releases_connection(async_client: AsyncClient, monkeypatch, fails: bool) -> None:
+    """Submission must release its session on successful and failed operations."""
+    identifier = orm.WorkChainNode().store().uuid
+    session = get_manager().get_profile_storage().get_session()
+    pool = session.get_bind().pool
+    session.close()
+
+    def submit(_submission):
+        node = orm.load_node(identifier)
+        if fails:
+            raise ValueError('submission failed')
+        return node
+
+    monkeypatch.setattr(process_service, 'submit', submit)
+    try:
+        if fails:
+            with pytest.raises(ValueError, match='submission failed'):
+                await async_client.post('/processes', json={'entry_point': 'unused', 'inputs': {}})
+        else:
+            response = await async_client.post('/processes', json={'entry_point': 'unused', 'inputs': {}})
+            assert response.status_code == 201
+            assert response.json()['data']['id'] == identifier
+        assert pool.checkedout() == 0
+    finally:
+        session.close()
 
 
 @pytest.mark.anyio
@@ -147,12 +258,16 @@ def test_process_input_resolution_recurses_into_uuid_references():
 @pytest.mark.anyio
 async def test_submit_resolves_uuid_inputs_in_route(async_client, default_test_add_process):
     code_id, x_id, y_id = default_test_add_process
-    process_node = orm.load_node(x_id)
+    submitted_inputs = {}
+
+    def submit(*_args, **kwargs):
+        submitted_inputs.update({key: value.uuid for key, value in kwargs.items()})
+        return orm.load_node(x_id)
 
     with patch(
         'aiida_restapi.services.process.engine.submit',
-        return_value=process_node,
-    ) as submit:
+        side_effect=submit,
+    ):
         response = await async_client.post(
             '/processes',
             json={
@@ -166,20 +281,16 @@ async def test_submit_resolves_uuid_inputs_in_route(async_client, default_test_a
         )
 
     assert response.status_code == 201
-    submitted_inputs = submit.call_args.kwargs
-    assert submitted_inputs['code'].uuid == code_id
-    assert submitted_inputs['x'].uuid == x_id
-    assert submitted_inputs['y'].uuid == y_id
+    assert submitted_inputs == {'code': code_id, 'x': x_id, 'y': y_id}
 
 
 @pytest.mark.anyio
 async def test_add_process(async_client: AsyncClient, default_test_add_process: list[str]):
     """Test adding new process"""
     code_id, x_id, y_id = default_test_add_process
-    process_node = orm.load_node(x_id)
     with patch(
         'aiida_restapi.services.process.engine.submit',
-        return_value=process_node,
+        side_effect=lambda *_args, **_kwargs: orm.load_node(x_id),
     ):
         response = await async_client.post(
             '/processes',
@@ -253,11 +364,18 @@ async def test_add_process_nested_inputs(async_client: AsyncClient, default_test
         }
     ).store()
     single_file = orm.SinglefileData(io.StringIO('content')).store()
+    template_uuid = template.uuid
+    submitted_inputs = {}
+
+    def submit(*_args, **kwargs):
+        submitted_inputs['template'] = kwargs['template'].uuid
+        submitted_inputs['file'] = kwargs['files']['file'].uuid
+        return orm.load_node(template_uuid)
 
     with patch(
         'aiida_restapi.services.process.engine.submit',
-        return_value=template,
-    ) as submit:
+        side_effect=submit,
+    ):
         response = await async_client.post(
             '/processes',
             json={
@@ -274,8 +392,7 @@ async def test_add_process_nested_inputs(async_client: AsyncClient, default_test
                 },
             },
         )
-    assert submit.call_args.kwargs['template'].uuid == template.uuid
-    assert submit.call_args.kwargs['files']['file'].uuid == single_file.uuid
+    assert submitted_inputs == {'template': template.uuid, 'file': single_file.uuid}
     assert response.status_code == 201
 
 

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from aiida_restapi import query
 from aiida_restapi.common.responses import JsonApiResponse, JsonSchemaResponse
+from aiida_restapi.common.session import StorageSessionRoute
 from aiida_restapi.common.types import EntityIdentifier
 from aiida_restapi.jsonapi.adapters import JsonApiAdapter as JsonApi
 from aiida_restapi.jsonapi.models import aiida, errors
@@ -18,8 +19,8 @@ from aiida_restapi.models.comment import CreateComment, MutableCommentFields
 from aiida_restapi.services.comment import CommentService
 
 metadata_router = APIRouter(prefix='/comments')
-read_router = APIRouter(prefix='/comments')
-write_router = APIRouter(prefix='/comments')
+read_router = APIRouter(prefix='/comments', route_class=StorageSessionRoute)
+write_router = APIRouter(prefix='/comments', route_class=StorageSessionRoute)
 
 service = CommentService()
 
@@ -46,7 +47,7 @@ async def get_comment_projections() -> list[str]:
     responses={422: {'model': JsonApiErrorDocument, 'description': 'Invalid query'}},
 )
 @with_dbenv()
-async def get_comments(
+def get_comments(
     request: Request,
     query_params: t.Annotated[query.CollectionQueryParams, Depends(query.collection_query_params)],
 ) -> dict[str, t.Any]:
@@ -68,7 +69,7 @@ async def get_comments(
     responses={404: {'model': errors.NonExistentError, 'description': 'Comment not found'}},
 )
 @with_dbenv()
-async def get_comment(
+def get_comment(
     request: Request,
     identifier: EntityIdentifier,
     query_params: t.Annotated[query.ResourceQueryParams, Depends(query.resource_query_params)],
@@ -91,7 +92,7 @@ async def get_comment(
     responses={404: {'model': errors.NonExistentError, 'description': 'Comment not found'}},
 )
 @with_dbenv()
-async def get_comment_node(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
+def get_comment_node(request: Request, identifier: EntityIdentifier) -> dict[str, t.Any]:
     """Get the node associated with a comment."""
     return JsonApi.resource(
         request,
@@ -112,7 +113,7 @@ async def get_comment_node(request: Request, identifier: EntityIdentifier) -> di
     },
 )
 @with_dbenv()
-async def create_comment(request: Request, model: CreateComment) -> dict[str, t.Any]:
+def create_comment(request: Request, model: CreateComment) -> dict[str, t.Any]:
     """Add a comment using the profile's default user."""
     return JsonApi.resource(
         request,
@@ -133,9 +134,7 @@ async def create_comment(request: Request, model: CreateComment) -> dict[str, t.
     },
 )
 @with_dbenv()
-async def update_comment(
-    request: Request, identifier: EntityIdentifier, fields: MutableCommentFields
-) -> dict[str, t.Any]:
+def update_comment(request: Request, identifier: EntityIdentifier, fields: MutableCommentFields) -> dict[str, t.Any]:
     """Update a comment's content."""
     return JsonApi.resource(
         request,
