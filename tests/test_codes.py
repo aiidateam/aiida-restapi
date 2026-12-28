@@ -1,12 +1,241 @@
-"""Tests for Code diagnostics."""
+"""Tests for Code operations."""
 
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
+import yaml
 from aiida import orm
+from aiida.cmdline.commands import cmd_code
+from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 from aiida_restapi.services import diagnostics
+
+
+@pytest.fixture
+def installed_code():
+    computer = orm.Computer(
+        label='code-operations',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    code = orm.InstalledCode(
+        computer=computer,
+        filepath_executable='/bin/true',
+        label='original',
+        description='Original description',
+        prepend_text='module load example',
+    ).store()
+    code.base.extras.set('custom', 'not copied')
+    return code
+
+
+@pytest.fixture
+def portable_code(tmp_path):
+    files = tmp_path / 'portable-files'
+    files.mkdir()
+    (files / 'run').write_text('portable executable', encoding='utf8')
+    (files / 'data').mkdir()
+    (files / 'data' / 'input').write_text('input data', encoding='utf8')
+    return orm.PortableCode(filepath_files=files, filepath_executable='run', label='portable').store()
+
+
+@pytest.fixture
+def containerized_code(installed_code):
+    return orm.ContainerizedCode(
+        computer=installed_code.computer,
+        filepath_executable='program',
+        engine_command='singularity exec {image_name}',
+        image_name='container.sif',
+        label='container',
+    ).store()
+
+
+def test_duplicate_installed_code_with_overrides_and_hide_original(client, installed_code):
+    response = client.post(
+        f'/codes/{installed_code.uuid}/duplicate',
+        json={
+            'label': 'copy',
+            'description': 'Changed',
+            'filepath_executable': '/bin/echo',
+            'hide_original': True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()['data']['type'] == 'nodes'
+    duplicate = orm.load_node(response.json()['data']['id'])
+    assert type(duplicate) is orm.InstalledCode
+    assert duplicate.uuid != installed_code.uuid
+    assert duplicate.computer.uuid == installed_code.computer.uuid
+    assert str(duplicate.filepath_executable) == '/bin/echo'
+    assert duplicate.description == 'Changed'
+    assert duplicate.prepend_text == 'module load example'
+    assert duplicate.is_hidden is False
+    assert duplicate.base.extras.get('custom', None) is None
+    assert orm.load_node(installed_code.uuid).is_hidden is True
+
+
+def test_duplicate_preserves_portable_files_and_container_settings(client, portable_code, containerized_code):
+    for code, label in ((portable_code, 'portable-copy'), (containerized_code, 'container-copy')):
+        response = client.post(f'/codes/{code.pk}/duplicate', json={'label': label})
+        assert response.status_code == 200, response.text
+        duplicate = orm.load_node(response.json()['data']['id'])
+        assert type(duplicate) is type(code)
+        if isinstance(duplicate, orm.PortableCode):
+            assert duplicate.base.repository.get_object_content('data/input') == 'input data'
+            assert str(duplicate.filepath_executable) == 'run'
+        else:
+            assert duplicate.engine_command == 'singularity exec {image_name}'
+            assert duplicate.image_name == 'container.sif'
+
+
+def test_duplicate_code_conflict_and_failure_do_not_hide_original(client, installed_code):
+    response = client.post(
+        f'/codes/{installed_code.uuid}/duplicate',
+        json={'label': 'original', 'hide_original': True},
+    )
+    assert response.status_code == 409
+    assert orm.load_node(installed_code.uuid).is_hidden is False
+
+    response = client.post(
+        f'/codes/{installed_code.uuid}/duplicate',
+        json={'label': 'bad', 'engine_command': 'invalid', 'hide_original': True},
+    )
+    assert response.status_code == 422
+    assert orm.load_node(installed_code.uuid).is_hidden is False
+
+
+def test_invalid_portable_duplicate_does_not_hide_original_or_create_node(client, portable_code):
+    response = client.post(
+        f'/codes/{portable_code.uuid}/duplicate',
+        json={'label': 'invalid-portable', 'filepath_executable': 'missing', 'hide_original': True},
+    )
+    assert response.status_code == 422
+    assert orm.load_node(portable_code.uuid).is_hidden is False
+    assert orm.QueryBuilder().append(orm.AbstractCode, filters={'label': 'invalid-portable'}).count() == 0
+
+
+def test_duplicate_can_override_computer_by_uuid(client, installed_code):
+    other = orm.Computer(
+        label='code-operations-other',
+        hostname='localhost',
+        transport_type='core.local',
+        scheduler_type='core.direct',
+    ).store()
+    response = client.post(
+        f'/codes/{installed_code.uuid}/duplicate',
+        json={'label': 'original', 'computer': other.uuid},
+    )
+    assert response.status_code == 200, response.text
+    assert orm.load_node(response.json()['data']['id']).computer.uuid == other.uuid
+
+
+def test_duplicate_of_hidden_code_is_visible(client, installed_code):
+    installed_code.is_hidden = True
+    response = client.post(f'/codes/{installed_code.uuid}/duplicate', json={'label': 'visible-copy'})
+    assert response.status_code == 200, response.text
+    assert orm.load_node(response.json()['data']['id']).is_hidden is False
+    assert orm.load_node(installed_code.uuid).is_hidden is True
+
+
+def test_duplicate_is_owned_by_profile_default_user(client, installed_code):
+    owner = orm.User(email='other-code-owner@example.org').store()
+    code = orm.InstalledCode(
+        computer=installed_code.computer,
+        filepath_executable='/bin/true',
+        label='another-owner',
+        user=owner,
+    ).store()
+    response = client.post(f'/codes/{code.uuid}/duplicate', json={'label': 'default-owner'})
+    assert response.status_code == 200, response.text
+    assert orm.load_node(response.json()['data']['id']).user.pk == orm.User.collection.get_default().pk
+
+
+def test_hide_and_reveal_are_idempotent(client, installed_code):
+    for operation, hidden in (('hide', True), ('hide', True), ('reveal', False), ('reveal', False)):
+        response = client.post(f'/codes/{installed_code.pk}/{operation}')
+        assert response.status_code == 204
+        assert orm.load_node(installed_code.uuid).is_hidden is hidden
+
+
+def test_export_installed_and_portable_codes_in_read_only_mode(
+    read_only_app, installed_code, portable_code, download_directory, monkeypatch
+):
+    monkeypatch.chdir(download_directory)
+    original_paths = set(download_directory.iterdir())
+    with TestClient(read_only_app) as readonly_client:
+        response = readonly_client.get(f'/codes/{installed_code.uuid}/export')
+        assert response.status_code == 200, response.text
+        assert response.headers['content-type'].startswith('application/yaml')
+        setup = yaml.safe_load(response.content)
+        assert setup['label'] == 'original'
+        assert setup['computer'] == 'code-operations'
+        assert setup['filepath_executable'] == '/bin/true'
+
+        response = readonly_client.get(f'/codes/{portable_code.uuid}/export')
+        assert response.status_code == 200, response.text
+        assert response.headers['content-type'].startswith('application/zip')
+        with ZipFile(BytesIO(response.content)) as archive:
+            setup = yaml.safe_load(archive.read('code.yaml'))
+            assert setup['label'] == 'portable'
+            assert setup['filepath_files'] == 'files'
+            assert setup['filepath_executable'] == 'run'
+            assert archive.read('files/run') == b'portable executable'
+            assert archive.read('files/data/input') == b'input data'
+    assert set(download_directory.iterdir()) == original_paths
+
+
+@pytest.mark.parametrize('kind', ['installed', 'portable', 'containerized'])
+def test_exported_setup_imports_through_cli(client, request, tmp_path, monkeypatch, kind):
+    code = request.getfixturevalue(f'{kind}_code')
+    response = client.get(f'/codes/{code.uuid}/export')
+    assert response.status_code == 200
+    if kind == 'portable':
+        with ZipFile(BytesIO(response.content)) as archive:
+            for name in ('code.yaml', 'files/run', 'files/data/input'):
+                path = tmp_path / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(name))
+    else:
+        (tmp_path / 'code.yaml').write_bytes(response.content)
+    monkeypatch.chdir(tmp_path)
+    options = [f'core.code.{kind}', '--non-interactive', '--config', 'code.yaml', '--label', f'{kind}-imported']
+    if kind == 'portable':
+        options.extend(['--filepath-files', str(tmp_path / 'files')])
+    result = CliRunner().invoke(
+        cmd_code.code_create,
+        options,
+    )
+    assert result.exit_code == 0, result.output
+    imported = orm.load_code(f'{kind}-imported')
+    assert type(imported) is type(code)
+    assert imported.base.attributes.all == code.base.attributes.all
+    if kind == 'portable':
+        assert imported.base.repository.get_object_content('data/input') == 'input data'
+
+
+def test_code_operations_reject_non_codes_and_read_only_writes(client, read_only_app, installed_code):
+    node = orm.Int(1).store()
+    assert client.get(f'/codes/{node.uuid}/export').status_code == 422
+    for operation in ('hide', 'reveal', 'duplicate'):
+        assert client.post(f'/codes/{node.uuid}/{operation}', json={'label': 'copy'}).status_code == 422
+        with TestClient(read_only_app) as readonly_client:
+            response = readonly_client.post(f'/codes/{installed_code.uuid}/{operation}', json={'label': 'copy'})
+            assert response.status_code in (404, 405)
+
+
+def test_code_operations_check_profile_and_missing_nodes(client, installed_code):
+    unavailable_profile = '00000000000000000000000000000000'
+    prefix = f'/v0/profiles/{unavailable_profile}/codes/{installed_code.uuid}'
+    assert client.get(f'{prefix}/export').status_code == 409
+    for operation in ('hide', 'reveal', 'duplicate'):
+        assert client.post(f'{prefix}/{operation}', json={'label': 'copy'}).status_code == 409
+    assert orm.load_node(installed_code.uuid).is_hidden is False
+    assert client.get('/codes/999999999/export').status_code == 404
+    assert client.post('/codes/999999999/hide').status_code == 404
 
 
 @pytest.mark.parametrize(

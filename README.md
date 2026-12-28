@@ -26,6 +26,7 @@ Serve e.g. using [`uvicorn`](https://www.uvicorn.org/).
   updates, and non-cascading deletion as described below
 - `/codes/{identifier}/test` (POST) checks an InstalledCode's
   absolute executable path without executing the program
+- Code duplication, visibility, and CLI setup export as described below
 - `/entry-points/calculations` (GET) lists registered calculation plugin
   names, without loading the plugins
 - `/server/endpoints` and `/server/endpoints/table` list routes alphabetically
@@ -192,6 +193,40 @@ job. Relative paths return `skipped`, not success. Results are `passed`,
 readable. It uses the same restricted transports and 60-second timeout as
 Computer diagnostics, shares their capacity limit, and is unavailable in
 read-only mode. Login-shell startup commands may have side effects.
+
+## Code operations
+
+Code identifiers are node UUIDs or PKs. CRUD remains available through the
+nodes endpoints. These additional operations use the profile-scoped
+`/v0/profiles/{profile_uuid}/codes/{identifier}` prefix:
+
+- `POST .../duplicate` creates a visible Code of the same subtype, copying
+  setup and repository files but not extras or provenance links. The profile's
+  default user owns the duplicate. It returns a JSON:API `nodes` resource.
+  The JSON body requires `label` and accepts
+  `description`, `default_calc_job_plugin`, `prepend_text`, `append_text`,
+  `use_double_quotes`, `with_mpi`, `wrap_cmdline_params`,
+  `filepath_executable`, and `hide_original`. Installed and containerized
+  Codes also accept `computer` as a UUID or PK; containerized Codes accept
+  `engine_command` and `image_name`. Portable executable overrides must refer
+  to files already in the copied repository. `hide_original` defaults to
+  false and is applied only if duplication succeeds.
+- `POST .../hide` and `POST .../reveal` set the Code's visibility for the
+  CLI's default listing. Both are idempotent and return 204.
+- `GET .../export` downloads CLI setup YAML for installed and containerized
+  Codes. PortableCode export is a ZIP containing `code.yaml` and the Code's
+  files under `files/`. After extraction, import the portable setup using
+  `verdi code create core.code.portable --config code.yaml --filepath-files "$PWD/files"`.
+  The override is required because the CLI requires an absolute files path.
+  Supply a different `--label` when importing into an environment that already
+  contains a Code with that label.
+
+Duplicate labels follow the CLI's checks: an installed or containerized Code
+must have a unique label on its Computer, while a portable Code's label must
+not match any existing Code. Because AiiDA does not enforce this uniqueness in
+the database, concurrent creates must be serialized by the caller. Code
+exports are setup files, not provenance archives. Exports are available
+read-only; duplication and visibility changes are not.
 
 ## Process endpoints
 

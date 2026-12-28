@@ -25,6 +25,10 @@ class ComputerConflict(Exception):
     """A computer operation conflicts with existing AiiDA data."""
 
 
+class CodeConflict(Exception):
+    """A Code label conflicts with an existing Code."""
+
+
 class GroupConflict(Exception):
     """A group operation conflicts with existing AiiDA data."""
 
