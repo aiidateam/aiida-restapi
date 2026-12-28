@@ -328,6 +328,33 @@ async def get_node_groups(
 
 
 @read_router.get(
+    '/{identifier}/comments',
+    response_class=JsonApiResponse,
+    response_model=aiida.CommentCollectionDocument,
+    response_model_exclude_none=True,
+    responses={
+        404: {'model': errors.NonExistentError, 'description': 'Node not found'},
+        422: {'model': JsonApiErrorDocument, 'description': 'Invalid query'},
+    },
+)
+@with_dbenv()
+async def get_node_comments(
+    request: Request,
+    identifier: EntityIdentifier,
+    query_params: t.Annotated[query.CollectionQueryParams, Depends(query.collection_query_params)],
+) -> dict[str, t.Any]:
+    """Get the comments associated with a node."""
+    service.load_one(identifier)
+    return JsonApi.collection(
+        request,
+        service.get_related_many(identifier, orm.Comment, query_params),
+        resource_identity=orm.Comment.identity_field,
+        resource_type='comments',
+        query_params=query_params,
+    )
+
+
+@read_router.get(
     '/{identifier}/attributes',
     response_class=JsonApiResponse,
     response_model=JsonApiResourceDocument,

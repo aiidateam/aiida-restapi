@@ -23,6 +23,7 @@ class JsonApiAdapter:
         orm.User: 'users',
         orm.Computer: 'computers',
         orm.Group: 'groups',
+        orm.Comment: 'comments',
         orm.Node: 'nodes',
     }
 
@@ -30,6 +31,7 @@ class JsonApiAdapter:
         'users': hooks.ResourceHook,
         'computers': hooks.ComputerHook,
         'groups': hooks.GroupHook,
+        'comments': hooks.CommentHook,
         'nodes': hooks.NodeHook,
         'links': hooks.LinkHook,
     }

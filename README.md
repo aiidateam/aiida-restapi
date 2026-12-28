@@ -48,7 +48,7 @@ read-only and reports registration, not whether a plugin can be loaded or run.
 ## Environment metadata
 
 The read-only endpoints `/v0/{entity}/schema` and `/v0/{entity}/projections`
-describe `users`, `computers`, `groups`, and `nodes`. `/v0/nodes/types` lists
+describe `users`, `computers`, `groups`, `nodes`, and `comments`. `/v0/nodes/types` lists
 registered node types with links to their global schema and projections;
 `/v0/nodes/download-formats` lists available data export formats. These routes
 describe the server environment and do not require a profile UUID. Profile
@@ -247,6 +247,21 @@ cascade and returns 409 without deleting if it differs. AiiDA computes the
 cascade before its deletion transaction, so concurrent provenance changes can
 still occur after the comparison. Deletion does not stop running processes or
 clean remote working directories; handle those separately before deleting.
+
+## Node comments
+
+`GET /v0/profiles/{profile_uuid}/comments` lists comments with the usual
+filtering, sorting, pagination, and `include=node,user` options.
+`GET /comments/{identifier}` retrieves one comment;
+`GET /nodes/{identifier}/comments` and `GET /comments/{identifier}/node`
+follow the node relationship. Identifiers accept a PK or UUID. These reads
+remain available in read-only mode.
+
+`POST /comments` accepts `{"node": "<PK or UUID>", "content": "..."}` and
+attributes the comment to the active profile's default user, as the AiiDA CLI
+does. `PATCH /comments/{identifier}` accepts only `{"content": "..."}`;
+`DELETE /comments/{identifier}` removes the comment without deleting its node.
+Missing nodes, comments, or default users return 404.
 
 ## Node downloads
 

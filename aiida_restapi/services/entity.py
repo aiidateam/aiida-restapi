@@ -174,10 +174,7 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
         :rtype: PaginatedResults
         """
         qb = (
-            orm.QueryBuilder(
-                limit=query_params.limit,
-                offset=query_params.offset,
-            )
+            orm.QueryBuilder()
             .append(
                 self.entity_class,
                 filters=self._lookup_kwargs(identifier),
@@ -198,7 +195,7 @@ class EntityService(t.Generic[EntityType, EntityModelType]):
 
         try:
             total = qb.count()
-            results = qb.dict()
+            results = qb.limit(query_params.limit).offset(query_params.offset).dict()
         except Exception as exception:
             raise QueryBuilderException(str(exception)) from exception
 
