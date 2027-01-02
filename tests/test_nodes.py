@@ -521,6 +521,59 @@ def test_get_node_file_contents(client: TestClient, array_data_node: orm.ArrayDa
     assert np.array_equal(array, array_data_node.get_array(default))
 
 
+def test_repository_file_download_uses_bounded_reads_and_cleans_up(
+    client: TestClient, download_directory: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Large repository files do not require an in-memory copy in the API."""
+    from aiida.orm.nodes.repository import NodeRepository
+
+    content = b'123456789\n' * 100_000
+    node = orm.Data()
+    node.base.repository.put_object_from_filelike(io.BytesIO(content), 'nested/test.dat')
+    node.store()
+
+    def reject_full_read(*args, **kwargs):
+        raise AssertionError('The complete repository file was loaded into memory.')
+
+    monkeypatch.setattr(NodeRepository, 'get_object_content', reject_full_read)
+    response = client.get(f'/nodes/{node.uuid}/repo/contents', params={'filename': 'nested/test.dat'})
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/octet-stream'
+    assert 'test.dat' in response.headers['content-disposition']
+    assert response.content == content
+    assert list(download_directory.iterdir()) == []
+
+
+def test_repository_file_download_cleans_up_failed_copy(
+    client: TestClient, download_directory: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Interrupted staging does not leave a partial copy on disk."""
+    node = orm.Data()
+    node.base.repository.put_object_from_filelike(io.BytesIO(b'contents'), 'file.txt')
+    node.store()
+
+    def fail_copy(source, target, length):
+        target.write(source.read(2))
+        raise OSError('Temporary storage is full')
+
+    monkeypatch.setattr('aiida_restapi.routers.nodes.shutil.copyfileobj', fail_copy)
+    with pytest.raises(OSError, match='Temporary storage is full'):
+        client.get(f'/nodes/{node.uuid}/repo/contents', params={'filename': 'file.txt'})
+    assert list(download_directory.iterdir()) == []
+
+
+def test_repository_archive_download(client: TestClient):
+    """Repository archives preserve all file contents."""
+    node = orm.Data()
+    node.base.repository.put_object_from_filelike(io.BytesIO(b'first\nsecond'), 'nested/file.txt')
+    node.store()
+    response = client.get(f'/nodes/{node.uuid}/repo/contents')
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/zip'
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read('nested/file.txt') == b'first\nsecond'
+
+
 @pytest.mark.anyio
 async def test_concurrent_node_creation_uses_session_local_user(async_client: AsyncClient):
     """Concurrent requests must not attach the cached default user to multiple sessions."""

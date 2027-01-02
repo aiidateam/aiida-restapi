@@ -299,6 +299,12 @@ Missing nodes, comments, or default users return 404.
 
 ## Node downloads
 
+`GET /v0/profiles/{profile_uuid}/nodes/{identifier}/repo/contents` downloads a
+node's repository as a ZIP, or one file when `filename` is supplied.
+Individual files are copied in bounded chunks to request-owned temporary disk
+storage before download; sufficient temporary disk space is required.
+ZIP generation still buffers the archive in memory.
+
 `GET /v0/profiles/{profile_uuid}/nodes/{identifier}/download?format=...` returns an attachment and
 remains available in read-only mode. Supported formats are:
 
