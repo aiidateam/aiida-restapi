@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import io
 import json
+import shutil
 import typing as t
 from pathlib import Path
 
@@ -496,8 +496,8 @@ def get_node_repo_file_metadata(
 
 
 def stream_bytes(content: bytes) -> t.Generator[bytes, None, None]:
-    with io.BytesIO(content) as handler:
-        yield from handler
+    for offset in range(0, len(content), 64 * 1024):
+        yield content[offset : offset + 64 * 1024]
 
 
 @read_router.get(
@@ -512,19 +512,30 @@ def stream_bytes(content: bytes) -> t.Generator[bytes, None, None]:
 @with_dbenv()
 def get_node_repo_file_contents(
     identifier: EntityIdentifier,
+    directory: t.Annotated[Path, Depends(download_directory, scope='request')],
     filename: t.Annotated[
         str | None,
         Query(description='Filename of repository content to retrieve'),
     ] = None,
-) -> StreamingResponse:
+) -> Response:
     """Get the repository contents of a node."""
     node = service.load_one(identifier)
     repo = node.base.repository
-    repo_filename = filename.strip('/')[-1] if filename else f'{node.uuid}.zip'
+
+    if filename:
+        path = directory / 'repository-content'
+        with repo.open(filename, mode='rb') as source, path.open('wb') as target:
+            shutil.copyfileobj(source, target, length=1024 * 1024)
+        return FileResponse(
+            path,
+            media_type='application/octet-stream',
+            headers=get_file_download_headers(filename.strip('/').rsplit('/', 1)[-1]),
+        )
+
     return StreamingResponse(
-        stream_bytes(repo.get_object_content(filename, mode='rb') if filename else repo.get_zipped_objects()),
-        media_type=f'application/{"zip" if not filename else "octet-stream"}',
-        headers=get_file_download_headers(repo_filename),
+        stream_bytes(repo.get_zipped_objects()),
+        media_type='application/zip',
+        headers=get_file_download_headers(f'{node.uuid}.zip'),
     )
 
 
